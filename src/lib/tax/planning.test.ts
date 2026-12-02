@@ -9,12 +9,13 @@ function stub(over: { stcg?: number; ltcg?: number; dividends?: number[]; relief
   return {
     year: { fyStart: '2026-04-01', fyEnd: '2027-03-31' },
     settings: { marginalRatePct: 31.2 },
+    foreignIncomeTaxable: true,
     losses: {
       taxableStcg: d(over.stcg ?? 0),
       taxableLtcg: d(over.ltcg ?? 0),
       tableF: { stcg: (over.tableF?.stcg ?? [0, 0, 0, 0, 0]).map(d), ltcg: (over.tableF?.ltcg ?? [0, 0, 0, 0, 0]).map(d) },
     },
-    income: { dividendQuarters: divQ, dividendTotalInr: divQ.reduce((s, x) => s.add(x), d(0)), interestTotalInr: d(0), interest: [] },
+    income: { dividendQuarters: divQ, dividendTotalInr: divQ.reduce((s, x) => s.add(x), d(0)), interestTotalInr: d(0), interest: [], ftc: over.relief ? [{ head: 'dividend', reliefInr: d(over.relief) }] : [] },
     foreign: { totals: { reliefInr: d(over.relief ?? 0) } },
     insights: {
       holdings: (over.holdings ?? []).map((h, i) => ({ symbol: `S${i}`, gainInr: d(h.gain), daysToLongTerm: h.lt ? 0 : 100 })),
@@ -44,6 +45,16 @@ describe('regime comparison', () => {
     expect(r.new.ltcg.toNumber()).toBe(100000);
     expect(r.old.ltcg.toNumber()).toBe(250000);
   });
+
+  it('excludes foreign income and credit when it is not taxable for the filer', () => {
+    const report = stub({ stcg: 100000, ltcg: 200000, dividends: [50000, 0, 0, 0, 0], relief: 10000 });
+    report.foreignIncomeTaxable = false;
+    const result = compareRegimes(report, { salary: 0, otherIncome: 0, oldDeductions: 0 });
+    expect(result.new.taxableNormal.isZero()).toBe(true);
+    expect(result.new.ltcg.isZero()).toBe(true);
+    expect(result.new.credit.isZero()).toBe(true);
+    expect(result.new.total.isZero()).toBe(true);
+  });
 });
 
 describe('tax-loss harvesting', () => {
@@ -64,5 +75,18 @@ describe('advance tax', () => {
     expect(rows[3].dueInr.toNumber()).toBeCloseTo(2600, 4);
     expect(rows[1].past).toBe(true);
     expect(rows[2].past).toBe(false);
+  });
+
+  it('allocates dividend and interest credits to their own income quarters', () => {
+    const report = stub({ dividends: [1000, 0, 0, 0, 0] });
+    report.income.interest = [{ quarter: 1, conv: { inr: d(1000) } }] as unknown as Report['income']['interest'];
+    report.income.ftc = [
+      { head: 'dividend', reliefInr: d(100) },
+      { head: 'interest', reliefInr: d(100) },
+    ] as Report['income']['ftc'];
+    const rows = advanceTax(report, '2026-10-10');
+
+    expect(rows[0].dueInr.toNumber()).toBeCloseTo(212, 4);
+    expect(rows[1].dueInr.toNumber()).toBeCloseTo(212, 4);
   });
 });

@@ -96,6 +96,32 @@ describe('engine on the fictional sample exports (AY 2026-27)', () => {
     expect(total.closing!.gte(cash.closing!)).toBe(true);
   });
 
+  it('does not double-count overlapping Cash Report periods', () => {
+    const fixture = load();
+    fixture.data.funds = [];
+    const before = buildReport(fixture.data, accountsIn(fixture.data)[0], 2026, DEFAULT_SETTINGS, fixture.fx, { today: '2026-10-10' }).fa.a2[0];
+    const duplicates = fixture.data.cashReports
+      .filter((r) => r.toDate === '2025-12-31')
+      .map((r) => ({ ...r, fromDate: '2025-10-01' }));
+    fixture.data.cashReports.push(...duplicates);
+    const after = buildReport(fixture.data, accountsIn(fixture.data)[0], 2026, DEFAULT_SETTINGS, fixture.fx, { today: '2026-10-10' }).fa.a2[0];
+
+    expect(after.closing?.toString()).toBe(before.closing?.toString());
+    expect(after.peak?.inr.toString()).toBe(before.peak?.inr.toString());
+  });
+
+  it('does not add remittances in incompatible currencies', () => {
+    const fixture = load();
+    const account = accountsIn(fixture.data)[0];
+    fixture.data.cash.push(
+      { accountId: account.accountId, type: 'Deposits/Withdrawals', kind: 'transfer', currency: 'USD', date: '2025-06-01', amount: new Decimal(100), description: 'USD deposit' },
+      { accountId: account.accountId, type: 'Deposits/Withdrawals', kind: 'transfer', currency: 'EUR', date: '2025-06-02', amount: new Decimal(50), description: 'EUR deposit' },
+    );
+    const remittances = buildReport(fixture.data, account, 2026, DEFAULT_SETTINGS, fixture.fx, { today: '2026-10-10' }).insights.remittances;
+    expect(remittances.depositsForeign.toNumber()).toBe(100);
+    expect(remittances.otherCurrencies).toEqual(['EUR']);
+  });
+
   it('derives insights from the latest holdings', () => {
     const ins = report.insights;
     expect(ins.asOf).toBe('2026-03-31');
@@ -207,8 +233,16 @@ describe('exports built by IBKR "Configure with AI" (default field subsets)', ()
     const data = parseFlexXml(strip(read('samples/sample-fy2025-26.xml'), ['openDateTime']), 'fy.xml');
     const r = buildReport(data, accountsIn(data)[0], 2026, DEFAULT_SETTINGS, fx);
     const errors = r.warnings.filter((w) => w.level === 'error').map((w) => w.message).join(' | ');
-    expect(errors).toContain('Trades (with Closed Lots) is missing the field Open Date Time');
-    expect(errors).toContain('Open Positions (Lot level) is missing the field Open Date Time');
+    expect(errors).toContain('Trades (with Closed Lots) in fy.xml is missing the field Open Date Time');
+    expect(errors).toContain('Open Positions (Lot level) in fy.xml is missing the field Open Date Time');
+  });
+
+  it('does not let a complete calendar export hide a missing financial-year section', () => {
+    const data = parseFlexXml(read('samples/sample-cy2025.xml'), 'cy.xml');
+    const fyWithoutCash = read('samples/sample-fy2025-26.xml').replace(/<CashTransactions>[\s\S]*?<\/CashTransactions>/, '');
+    parseFlexXml(fyWithoutCash, 'fy.xml', data);
+    const r = buildReport(data, accountsIn(data)[0], 2026, DEFAULT_SETTINGS, fx);
+    expect(r.warnings.some((w) => w.level === 'error' && w.message.includes('Capital gains, dividends and foreign tax credit: section “Cash Transactions” not found in fy.xml'))).toBe(true);
   });
 });
 
@@ -358,6 +392,17 @@ describe('lots without cost (transfers in, RSUs)', () => {
     expect(row.term).toBe('LTCG');
     expect(row.gainForeign.abs().lte(sold.commission.add(0.01))).toBe(true);
     expect(r.warnings.some((w) => w.area === 'Cost basis')).toBe(false);
+  });
+
+  it('keeps the blocker for invalid cost overrides', async () => {
+    const { lotKey } = await import('./common');
+    const key = lotKey(account.accountId, sold.conid, sold.openDateTime);
+    for (const unitCost of ['-1', 'abc', 'Infinity']) {
+      const settings = { ...DEFAULT_SETTINGS, lotOverrides: { [key]: { unitCost } } };
+      const r = buildReport(data, account, 2026, settings, fx, today);
+      expect(r.warnings.some((w) => w.level === 'error' && w.area === 'Cost basis')).toBe(true);
+      expect(r.cg.rows.find((x) => x.lot.conid === sold.conid && x.lot.openDateTime === sold.openDateTime)?.lot.cost.isZero()).toBe(true);
+    }
   });
 });
 

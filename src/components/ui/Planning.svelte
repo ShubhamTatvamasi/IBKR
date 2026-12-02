@@ -27,6 +27,7 @@
 <div class="table-caption"><div><h3>Plan ahead</h3><p>Estimates from your IBKR figures for {r.year.label.split(' (')[0]}. Information, not advice.</p></div></div>
 
 <div class="plan">
+  {#if inProgress}
   <section class="card">
     <div class="card-head">
       <div>
@@ -56,6 +57,7 @@
       <p class="empty-line"><Icon name="check-circle" size={18} />No open lot is below its rupee cost.</p>
     {/if}
   </section>
+  {/if}
 
   <section class="card">
     <div class="card-head">

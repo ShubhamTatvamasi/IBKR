@@ -8,6 +8,11 @@ export interface StatementInfo {
   fromDate: IsoDate;
   toDate: IsoDate;
   fileName: string;
+  /** Configuration found in this statement, kept separate so one export cannot mask another's omissions. */
+  sections: Set<string>;
+  fields: Map<string, Set<string>>;
+  saleExecutions: number;
+  closedLots: number;
 }
 
 export interface Account {

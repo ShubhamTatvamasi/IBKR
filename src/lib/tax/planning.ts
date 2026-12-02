@@ -94,10 +94,16 @@ export function advanceTax(r: Report, today: string): AdvanceTaxRow[] {
   const ltcg = r.losses.tableF.ltcg;
   const div = r.income.dividendQuarters;
   const interest = [0, 1, 2, 3, 4].map((q) => r.income.interest.filter((x) => x.quarter === q).reduce((s, x) => s.add(x.conv?.inr ?? 0), zero()));
-  const divTotal = div.reduce((s, x) => s.add(x), zero());
-  const relief = r.foreign.totals.reliefInr;
+  const creditByQuarter = (head: 'dividend' | 'interest', quarters: Decimal[]) => {
+    const relief = r.income.ftc.filter((g) => g.head === head).reduce((s, g) => s.add(g.reliefInr), zero());
+    const weights = quarters.map(pos);
+    const total = weights.reduce((s, x) => s.add(x), zero());
+    return weights.map((w) => (total.gt(0) ? relief.mul(w).div(total) : zero()));
+  };
+  const dividendCredit = creditByQuarter('dividend', div);
+  const interestCredit = creditByQuarter('interest', interest);
   const taxIn = (q: number) => {
-    const credit = divTotal.gt(0) ? relief.mul(div[q]).div(divTotal) : zero();
+    const credit = dividendCredit[q].add(interestCredit[q]);
     return pos(stcg[q].add(div[q]).add(interest[q]).mul(marginal).add(ltcg[q].mul(LTCG_RATE)).sub(credit));
   };
   const rows: AdvanceTaxRow[] = [];
@@ -157,9 +163,10 @@ function slabTax(income: Decimal, slabs: [number, number][]): Decimal {
  * individual below 60.
  */
 export function compareRegimes(r: Report, inp: RegimeInputs): { new: RegimeResult; old: RegimeResult } {
-  const ibkrSlab = r.losses.taxableStcg.add(r.income.dividendTotalInr).add(r.income.interestTotalInr);
-  const ltcgGross = r.losses.taxableLtcg;
-  const dividends = r.income.dividendTotalInr;
+  const taxable = r.foreignIncomeTaxable;
+  const ibkrSlab = taxable ? r.losses.taxableStcg.add(r.income.dividendTotalInr).add(r.income.interestTotalInr) : zero();
+  const ltcgGross = taxable ? r.losses.taxableLtcg : zero();
+  const dividends = taxable ? r.income.dividendTotalInr : zero();
   const calc = (regime: 'new' | 'old'): RegimeResult => {
     const std = regime === 'new' ? 75000 : 50000;
     const exemption = regime === 'new' ? 400000 : 250000;
@@ -187,7 +194,7 @@ export function compareRegimes(r: Report, inp: RegimeInputs): { new: RegimeResul
     const surcharge = rate === 0 ? zero() : normalAfter.mul(divShare).mul(capped).add(normalAfter.mul(new Decimal(1).sub(divShare)).mul(rate)).add(ltcgTax.mul(capped));
     const cess = tax.add(surcharge).mul(0.04);
     const gross = pos(tax.add(surcharge).add(cess));
-    const credit = Decimal.min(r.foreign.totals.reliefInr, gross);
+    const credit = taxable ? Decimal.min(r.foreign.totals.reliefInr, gross) : zero();
     return { regime, taxableNormal: normal, ltcg, tax: normalTax.add(ltcgTax), rebate, surcharge, cess, credit, total: gross.sub(credit) };
   };
   return { new: calc('new'), old: calc('old') };

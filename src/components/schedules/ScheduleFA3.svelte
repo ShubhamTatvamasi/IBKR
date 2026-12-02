@@ -19,6 +19,7 @@
   const ids = $derived(rows.flatMap((_, i) => KEYS.map((k) => `fa3:${i}:${k}`)));
   const doneRow = (i: number) => KEYS.every((k) => app.copied[`fa3:${i}:${k}`]);
   const sum = (f: (x: (typeof rows)[number]) => Decimal | undefined) => rows.reduce((s, x) => s.add(f(x) ?? 0), new Decimal(0));
+  const closingValue = (x: (typeof rows)[number]) => (x.qtyEnd.isZero() ? new Decimal(0) : x.closing?.inr);
   const ent = $derived(row ? entityFor(row.lot.symbol, row.isin, row.entityName, app.entities) : undefined);
   const fromBook = $derived(ent?.source === 'address book');
 </script>
@@ -64,9 +65,9 @@
       <PortalField id={`fa3:${at}:zip`} label="5 · ZIP Code" display={ent!.zip || '—'} copy={ent!.zip || undefined} tone={ent!.zip ? undefined : 'warn'} />
       <PortalField id={`fa3:${at}:nature`} label="6 · Nature of entity" display={row.natureOfEntity} copy={row.natureOfEntity} text />
       <PortalField id={`fa3:${at}:acq`} label="7 · Date of acquiring the interest" display={date(row.acquired)} copy={portalDate(row.acquired)} />
-      <PortalField id={`fa3:${at}:init`} label="8 · Initial value of the investment" display={inr(row.initial?.inr)} copy={raw(row.initial?.inr)} hint={row.initial ? `${money(row.initial.foreign, row.lot.currency)} × SBI ${row.initial.rate} (${date(row.initial.rateDate)})` : 'Rate missing'} />
-      <PortalField id={`fa3:${at}:peak`} label="9 · Peak value of investment during the Period" display={inr(row.peak?.inr)} copy={raw(row.peak?.inr)} hint={row.peak ? `${num(row.peak.qty)} × ${money(row.peak.price, row.lot.currency)} × SBI ${row.peak.rate} on ${date(row.peak.date)}` : undefined} />
-      <PortalField id={`fa3:${at}:close`} label="10 · Closing balance" display={inr(row.closing?.inr ?? 0)} copy={raw(row.closing?.inr ?? 0)} hint={row.closing ? `${num(row.qtyEnd)} × ${money(row.closingPrice, row.lot.currency)} × SBI ${row.closing.rate} on ${closeLabel}` : 'Fully sold during the year'} />
+      <PortalField id={`fa3:${at}:init`} label="8 · Initial value of the investment" display={inr(row.initial?.inr)} copy={raw(row.initial?.inr)} hint={row.initial ? `${money(row.initial.foreign, row.lot.currency)} × SBI ${row.initial.rate} (${date(row.initial.rateDate)})` : 'Rate missing'} tone={row.initial ? undefined : 'warn'} />
+      <PortalField id={`fa3:${at}:peak`} label="9 · Peak value of investment during the Period" display={inr(row.peak?.inr)} copy={raw(row.peak?.inr)} hint={row.peak ? `${num(row.peak.qty)} × ${money(row.peak.price, row.lot.currency)} × SBI ${row.peak.rate} on ${date(row.peak.date)}` : 'Missing — fix the price or rate issue in Review'} tone={row.peak ? undefined : 'warn'} />
+      <PortalField id={`fa3:${at}:close`} label="10 · Closing balance" display={inr(closingValue(row))} copy={raw(closingValue(row))} hint={row.closing ? `${num(row.qtyEnd)} × ${money(row.closingPrice, row.lot.currency)} × SBI ${row.closing.rate} on ${closeLabel}` : row.qtyEnd.isZero() ? 'Fully sold during the year' : 'Missing — fix the closing price or rate issue in Review'} tone={row.qtyEnd.gt(0) && !row.closing ? 'warn' : undefined} />
       <PortalField id={`fa3:${at}:gross`} label="11 · Total gross amount paid/credited with respect to the holding during the period" display={inr(row.dividends.inr)} copy={raw(row.dividends.inr)} hint="Dividends earned by this lot, gross" />
       <PortalField id={`fa3:${at}:proc`} label="12 · Total gross proceeds from sale or redemption of investment during the period" display={inr(row.proceeds.inr)} copy={raw(row.proceeds.inr)} />
     </FieldGroup>
@@ -78,13 +79,15 @@
       <thead><tr><th>#</th><th>Symbol</th><th>Acquired</th><th class="r">Initial (₹)</th><th class="r">Peak (₹)</th><th class="r">Closing (₹)</th><th class="r">Credited (₹)</th><th class="r">Proceeds (₹)</th></tr></thead>
       <tbody>
         {#each rows as x, i}
-          <tr class="click" class:current={i === at} onclick={() => (at = i)}>
+          <tr class="click" class:current={i === at} tabindex="0" role="button" aria-label={`Open row ${i + 1}: ${x.lot.symbol}`} onclick={() => (at = i)} onkeydown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); at = i; }
+          }}>
             <td class="num">{i + 1}{#if doneRow(i)}<span class="ok"> ✓</span>{/if}</td>
             <td><span class="sym">{x.lot.symbol}</span><span class="sub">{entityFor(x.lot.symbol, x.isin, x.entityName, app.entities).name}</span></td>
             <td>{date(x.acquired)}</td>
             <td class="r">{inr(x.initial?.inr)}</td>
             <td class="r">{inr(x.peak?.inr)}</td>
-            <td class="r">{inr(x.closing?.inr ?? 0)}</td>
+            <td class="r">{inr(closingValue(x))}</td>
             <td class="r">{inr(x.dividends.inr)}</td>
             <td class="r">{inr(x.proceeds.inr)}</td>
           </tr>

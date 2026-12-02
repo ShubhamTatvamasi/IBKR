@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import { daysBetween, formatDate, todayIso, type IsoDate } from '../dates';
-import type { Account, FlexData } from '../flex/model';
+import type { Account, FlexData, StatementInfo } from '../flex/model';
 import { capitalGains, nonNegativeAccrual, type CgResult, type CgTotals } from './cg';
 import { Collector, type Settings, type Warning } from './common';
 import { scheduleFA, type FaResult } from './fa';
@@ -12,7 +12,7 @@ import { aisFigures, type AisFigures } from './ais';
 import type { RateUse } from './common';
 import { addDays, taxYear, type TaxYear } from './years';
 import { splitRatio } from './lots';
-import { applyLotOverrides, lotsToCheck, type LotToCheck } from './lotcheck';
+import { applyLotOverrides, lotsToCheck, normalizeLotOverride, type LotToCheck } from './lotcheck';
 import { setOffLosses, type LossResult } from './losses';
 import { fifoRematch } from './fifo';
 
@@ -149,9 +149,8 @@ export function buildReport(raw: FlexData, account: Account, ayStart: number, se
     log.add('info', 'Coverage', `Your latest file ends ${formatDate(cov.at(-1)!.to)}. For up-to-date figures, run the query again up to the previous business day.`);
   }
   for (const c of sectionChecklist(data)) {
-    if (c.required && !c.present) {
-      log.add('error', 'Flex Query', `Section “${c.label}” not found — needed for ${c.purpose.toLowerCase()}.`);
-    }
+    // Required sections are checked per statement and period below, not from a global union.
+    if (c.required) continue;
     if (c.missingCritical.length) {
       log.add('error', 'Flex Query', `${c.label} is missing the field${c.missingCritical.length > 1 ? 's' : ''} ${c.missingCritical.join(', ')}. In IBKR, edit the query, open ${c.label.replace(/ \(.*\)/, '')} and click Select All, then export again.`);
     }
@@ -159,9 +158,7 @@ export function buildReport(raw: FlexData, account: Account, ayStart: number, se
       log.add('info', 'Flex Query', `${c.label} has no ${c.missingRecommended.join(', ')}. Results still work; selecting all fields makes matching and names more reliable.`);
     }
   }
-  if (data.saleExecutions > 0 && !data.closedLots.length && data.fields.get('Trades')?.has('openDateTime')) {
-    log.add('error', 'Flex Query', 'Sales were found but no closed-lot rows. In IBKR, edit the query, open Trades and tick “Closed Lots” under Options.');
-  }
+  validateStatementConfiguration(data, account, periods, log);
   if (!data.sections.has('SecuritiesInfo')) {
     log.add('info', 'Flex Query', 'Add "Financial Instrument Information" for full company names and ISIN-based country detection.');
   }
@@ -206,7 +203,7 @@ export function buildReport(raw: FlexData, account: Account, ayStart: number, se
     log.add('warn', 'Schedule FSI', 'Taxpayer Identification Number is empty. Use your US TIN if you have one, otherwise your passport number (as the official guide allows).');
   }
 
-  const missingCost = toCheck.filter((l) => l.reason === 'zero-cost' && !l.override?.unitCost);
+  const missingCost = toCheck.filter((l) => l.reason === 'zero-cost' && normalizeLotOverride(l.override).cost === undefined);
   if (missingCost.length) {
     log.add('error', 'Cost basis', `IBKR has no cost for ${[...new Set(missingCost.map((l) => l.symbol))].join(', ')} (usually shares transferred in). Without it the whole sale value counts as gain and the initial value in Schedule FA is zero — enter the cost under “Lots to check”.`);
   }
@@ -234,6 +231,38 @@ export function buildReport(raw: FlexData, account: Account, ayStart: number, se
     periods,
     summary: summarise(cg, inc, foreign, fa),
   };
+}
+
+/** Validate each complete export independently so a good CY file cannot hide a misconfigured FY file. */
+function validateStatementConfiguration(data: FlexData, account: Account, periods: Report['periods'], log: Collector) {
+  for (const [p, what] of [
+    [periods.fa, 'Schedule FA'],
+    [periods.fy, 'Capital gains, dividends and foreign tax credit'],
+  ] as const) {
+    if (p.notApplicable) continue;
+    const relevant = data.statements.filter((s) => s.accountId === account.accountId && s.fromDate <= p.needTo && s.toDate >= p.needFrom);
+    const complete = relevant.filter((s) => s.fromDate <= p.needFrom && s.toDate >= p.needTo);
+    const groups = complete.length ? complete.map((s) => [s]) : relevant.length ? [relevant] : [];
+    for (const group of groups) {
+      const source = group.length === 1 ? group[0].fileName : group.map((s) => s.fileName).join(' + ');
+      for (const c of sectionChecklist(data, group).filter((c) => c.required)) {
+        if (!c.present) {
+          log.add('error', 'Flex Query', `${what}: section “${c.label}” not found in ${source} — needed for ${c.purpose.toLowerCase()}.`);
+        }
+        if (c.missingCritical.length) {
+          log.add('error', 'Flex Query', `${what}: ${c.label} in ${source} is missing the field${c.missingCritical.length > 1 ? 's' : ''} ${c.missingCritical.join(', ')}. In IBKR, edit the query, open ${c.label.replace(/ \(.*\)/, '')} and click Select All, then export again.`);
+        }
+        if (c.missingRecommended.length) {
+          log.add('info', 'Flex Query', `${c.label} in ${source} has no ${c.missingRecommended.join(', ')}. Results still work; selecting all fields makes matching and names more reliable.`);
+        }
+      }
+      const sales = group.reduce((n, s) => n + s.saleExecutions, 0);
+      const lots = group.reduce((n, s) => n + s.closedLots, 0);
+      if (sales > 0 && lots === 0 && group.some((s) => s.fields.get('Trades')?.has('openDateTime'))) {
+        log.add('error', 'Flex Query', `${what}: sales were found in ${source} but no closed-lot rows. In IBKR, edit the query, open Trades and tick “Closed Lots” under Options.`);
+      }
+    }
+  }
 }
 
 const CA_NOTES: Record<string, string> = {
@@ -379,6 +408,10 @@ export function buildCombinedReport(data: FlexData, accounts: Account[], ayStart
       withdrawalsForeign: add(ins.map((i) => i.remittances.withdrawalsForeign)),
       currency: first.insights.remittances.currency,
       count: ins.reduce((s, i) => s + i.remittances.count, 0),
+      otherCurrencies: [...new Set(ins.flatMap((i) => [
+        ...i.remittances.otherCurrencies,
+        ...(i.remittances.currency === first.insights.remittances.currency ? [] : [i.remittances.currency]),
+      ]))].sort(),
     },
   };
 
@@ -497,14 +530,17 @@ const SPEC: { section: string; label: string; required: boolean; purpose: string
 ];
 
 /** Which Flex Query sections and fields were found across the uploaded files, and what each one unlocks. */
-export function sectionChecklist(data: FlexData): SectionCheck[] {
+export function sectionChecklist(data: FlexData, statements?: StatementInfo[]): SectionCheck[] {
+  const hasSection = (section: string) => statements ? statements.some((s) => s.sections.has(section)) : data.sections.has(section);
   return SPEC.map((s) => {
-    const present = data.sections.has(s.section);
-    const fields = data.fields.get(s.section) ?? new Set<string>();
+    const present = hasSection(s.section);
+    const fields = statements
+      ? new Set(statements.flatMap((st) => [...(st.fields.get(s.section) ?? [])]))
+      : (data.fields.get(s.section) ?? new Set<string>());
     const has = (k: string) => fields.has(k);
     const missingCritical = present ? s.critical.filter((alts) => !alts.some(has)).map((alts) => FIELD_LABEL[alts[0]] ?? alts[0]) : [];
     const missingRecommended = present ? s.recommended.filter((k) => !has(k)).map((k) => FIELD_LABEL[k] ?? k) : [];
-    const coveredBy = !present && s.fallbackFor && data.sections.has(s.fallbackFor) ? SPEC.find((x) => x.section === s.fallbackFor)?.label : undefined;
+    const coveredBy = !present && s.fallbackFor && hasSection(s.fallbackFor) ? SPEC.find((x) => x.section === s.fallbackFor)?.label : undefined;
     return { section: s.section, label: s.label, required: s.required, present, purpose: s.purpose, missingCritical, missingRecommended, coveredBy };
   });
 }

@@ -138,7 +138,7 @@
     <h3>Year-end file — for next year</h3>
     <p class="muted">
       {r.losses.carryForward.length ? `Losses to carry forward from ${r.losses.carryForward.length} year(s), ` : ''}lot corrections, company addresses and your method choices.
-      Keep it with your return and load it on the Upload step next year.
+      Keep it with your return and load it on the Upload step next year. It contains your IBKR account IDs and, if entered, your foreign TIN or passport number — store it privately.
     </p>
   </div>
   <button class="btn sm" onclick={saveYearEnd}><Icon name="download" size={16} />{app.downloaded.__yearEnd ? 'Saved — save again' : 'Save year-end file'}</button>
@@ -189,7 +189,7 @@
 </section>
 
 <div class="danger-zone">
-  <div><b>Finished?</b><p class="muted">Clear this return from the tab. Settings, addresses and the foreign TIN stay in this browser until you forget them.</p></div>
+  <div><b>Finished?</b><p class="muted">Clear this return and its AIS entries from the tab. Settings, addresses and the foreign TIN stay in this browser until you forget them.</p></div>
   <div class="dz-act">
     <button class="btn" onclick={() => app.forget()}><Icon name="trash" size={18} />Forget saved settings</button>
     <button class="btn danger" onclick={() => app.clear()}><Icon name="trash" size={18} />Clear this return</button>

@@ -3,6 +3,8 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
   # Record each day's SBI TT buying rate card (published ~9 AM IST): 10:30 and 14:30 IST.
   schedule:
@@ -10,9 +12,7 @@ on:
     - cron: '0 9 * * *'
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: pages
@@ -21,35 +21,48 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Only this job can commit rates; Pages credentials are isolated to deploy.
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npm test
       - name: Record today's SBI rates
+        if: github.event_name != 'pull_request'
         run: |
-          npm run rates || echo "::warning::SBI rate card unavailable; deploying existing rates"
-          if [ -n "$(git status --porcelain public/data/ttbr)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add public/data/ttbr
-            git commit -m "Record SBI TT buying rates $(date -u +%F)"
-            git push
+          if npm run rates; then
+            if [ -n "$(git status --porcelain public/data/ttbr)" ]; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add public/data/ttbr
+              git commit -m "Record SBI TT buying rates $(date -u +%F)"
+              git push
+            fi
+          else
+            echo "::warning::SBI rate card unavailable or invalid; deploying the last known-good rates"
+            # Never build or commit partial output from a failed update.
+            git restore --worktree --staged -- public/data/ttbr
           fi
       - run: npm run build
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: dist
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

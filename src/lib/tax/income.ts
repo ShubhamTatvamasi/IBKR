@@ -194,10 +194,14 @@ export function ftcGroups(res: Pick<IncomeResult, 'dividends' | 'interest' | 'ta
   const marginal = new Decimal(settings.marginalRatePct).div(100);
   for (const g of groups.values()) {
     if (g.foreignTaxInr.lte(0)) continue;
+    if (g.incomeInr.lte(0)) {
+      log.add('warn', 'Foreign tax credit', `${g.country.name} ${g.head} income is not positive after corrections. No credit was calculated; match the reversal to its original payment and review that year's relief with your CA.`);
+      continue;
+    }
     g.indianTaxInr = g.incomeInr.mul(marginal);
     const capPct = TREATY_CAP[g.country.iso]?.[g.head];
     if (capPct !== undefined) g.treatyCapInr = g.incomeInr.mul(capPct).div(100);
-    g.reliefInr = Decimal.min(g.foreignTaxInr, g.indianTaxInr, g.treatyCapInr ?? g.foreignTaxInr);
+    g.reliefInr = Decimal.max(0, Decimal.min(g.foreignTaxInr, g.indianTaxInr, g.treatyCapInr ?? g.foreignTaxInr));
     if (g.treatyCapInr && g.foreignTaxInr.gt(g.treatyCapInr.mul(1.01))) {
       log.add(
         'warn',

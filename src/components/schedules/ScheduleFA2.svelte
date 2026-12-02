@@ -35,9 +35,9 @@
     <PortalField id={`fa2:${i}:zip`} label="5 · ZIP Code" display={a.institution.zip} copy={a.institution.zip} />
     <PortalField id={`fa2:${i}:acct`} label="6 · Account Number" display={a.account.accountId} copy={a.account.accountId} />
     <PortalField id={`fa2:${i}:status`} label="7 · Status" display="Owner" text />
-    <PortalField id={`fa2:${i}:open`} label="8 · Account opening date" display={date(a.account.dateOpened)} copy={portalDate(a.account.dateOpened)} tone={a.account.dateOpened ? undefined : 'warn'} />
-    <PortalField id={`fa2:${i}:peak`} label="9 · Peak Balance During the Period" display={inr(a.peak?.inr)} copy={raw(a.peak?.inr)} hint={a.peak ? `On ${date(a.peak.date)}` : undefined} />
-    <PortalField id={`fa2:${i}:close`} label="10 · Closing balance" display={inr(a.closing)} copy={raw(a.closing)} hint={`${a.basis === 'total' ? 'Cash plus holdings' : 'Cash'} on ${date(r.fa.closeDate)}`} />
+    <PortalField id={`fa2:${i}:open`} label="8 · Account opening date" display={date(a.account.dateOpened)} copy={a.account.dateOpened ? portalDate(a.account.dateOpened) : undefined} tone={a.account.dateOpened ? undefined : 'warn'} />
+    <PortalField id={`fa2:${i}:peak`} label="9 · Peak Balance During the Period" display={inr(a.peak?.inr)} copy={raw(a.peak?.inr)} hint={a.peak ? `On ${date(a.peak.date)}` : 'Missing — fix the cash-data issue in Review'} tone={a.peak ? undefined : 'warn'} />
+    <PortalField id={`fa2:${i}:close`} label="10 · Closing balance" display={inr(a.closing)} copy={raw(a.closing)} hint={a.closing === undefined ? 'Missing — fix the cash-data issue in Review' : `${a.basis === 'total' ? 'Cash plus holdings' : 'Cash'} on ${date(r.fa.closeDate)}`} tone={a.closing === undefined ? 'warn' : undefined} />
     <PortalField id={`fa2:${i}:nature`} label="11a · Nature of Amount" display={`${n.code} — ${n.nature}`} text />
     <PortalField id={`fa2:${i}:amt`} label="11b · Amount" display={inr(n.inr)} copy={raw(n.inr)} hint={r.settings.faIncomeRate === 'txn' ? 'Gross, each credit at its own date’s SBI rate' : 'Gross, at the 31 December SBI rate'} />
   </FieldGroup>

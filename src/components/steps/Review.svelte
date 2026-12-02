@@ -3,6 +3,7 @@
   import { app } from '../state.svelte';
   import { BASE, date, money, num } from '../../lib/ui/format';
   import type { LotOverride } from '../../lib/tax/common';
+  import { normalizeLotOverride, type LotToCheck } from '../../lib/tax/lotcheck';
   import { entityFor } from '../../lib/assets';
   import { quotedPer } from '../../lib/tax/fx';
 
@@ -28,6 +29,12 @@
     app.settings.lotOverrides = all;
   }
   const blocking = $derived(app.mustFix);
+  const validCost = (l: LotToCheck) => normalizeLotOverride(l.override).cost !== undefined;
+  const invalidCost = (l: LotToCheck) => !!l.override?.unitCost?.trim() && !validCost(l);
+  const corrected = (l: LotToCheck) => {
+    const v = normalizeLotOverride(l.override);
+    return v.date !== undefined || v.cost !== undefined;
+  };
 
   const CHOICES = [
     {
@@ -162,7 +169,7 @@
 
 {#if r.lotsToCheck.length}
   <section class="group" id="lots">
-    <h2 class="g-title" class:warn={r.lotsToCheck.some((l) => l.reason === 'zero-cost' && !l.override?.unitCost)}><Icon name="receipt" />Lots to check</h2>
+    <h2 class="g-title" class:warn={r.lotsToCheck.some((l) => l.reason === 'zero-cost' && !validCost(l))}><Icon name="receipt" />Lots to check</h2>
     <p class="muted g-sub">
       IBKR may not know the real purchase date or cost of shares transferred in from another broker or vested as RSUs. Enter the original
       date and the cost per share (for RSUs, the market value taxed as salary on vesting, from Form 16 — in today's shares, after any split).
@@ -176,15 +183,18 @@
             <tr>
               <td>
                 <span class="sym">{l.symbol}</span>
-                <span class="badge {l.reason === 'zero-cost' && !l.override?.unitCost ? 'danger' : l.override ? 'success' : 'warn'}">
-                  {l.override ? 'Corrected' : l.reason === 'zero-cost' ? 'No cost' : 'Transferred in'}
+                <span class="badge {l.reason === 'zero-cost' && !validCost(l) ? 'danger' : corrected(l) ? 'success' : 'warn'}">
+                  {invalidCost(l) ? 'Invalid cost' : corrected(l) ? 'Corrected' : l.reason === 'zero-cost' ? 'No cost' : 'Transferred in'}
                 </span>
                 {#if multi}<span class="sub">{l.accountId}</span>{/if}
               </td>
               <td class="r">{num(l.quantity)}</td>
               <td><span class="sub">bought {date(l.openDate)}</span><span class="sub">{money(l.unitCost, l.currency)} per share</span></td>
               <td class="in"><input type="date" aria-label={`${l.symbol} original purchase date`} value={l.override?.openDate ?? ''} max={l.openDate} onchange={(e) => setLot(l.key, 'openDate', e.currentTarget.value)} /></td>
-              <td class="in"><input type="text" inputmode="decimal" aria-label={`${l.symbol} cost per share in ${l.currency}`} placeholder={l.currency} value={l.override?.unitCost ?? ''} onchange={(e) => setLot(l.key, 'unitCost', e.currentTarget.value.replace(/,/g, ''))} /></td>
+              <td class="in">
+                <input type="text" inputmode="decimal" aria-label={`${l.symbol} cost per share in ${l.currency}`} aria-invalid={invalidCost(l)} placeholder={l.currency} value={l.override?.unitCost ?? ''} onchange={(e) => setLot(l.key, 'unitCost', e.currentTarget.value.replace(/,/g, ''))} />
+                {#if invalidCost(l)}<span class="sub">Enter a valid, non-negative number.</span>{/if}
+              </td>
             </tr>
           {/each}
         </tbody>

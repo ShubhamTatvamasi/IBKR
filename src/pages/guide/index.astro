@@ -1,6 +1,7 @@
 ---
 import Docs from '../../layouts/Docs.astro';
 import Icon from '../../components/Icon.astro';
+import { FLEX_PROMPT } from '../../lib/ui/prompt';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 
@@ -56,8 +57,6 @@ const runs = [
   { label: 'Tax year 2026-27', sub: 'Income-tax Act 2025', cy: ['1 Jan 2026', '31 Dec 2026'], fy: ['1 Apr 2026', '31 Mar 2027'] },
   { label: 'AY 2026-27', sub: 'FY 2025-26', cy: ['1 Jan 2025', '31 Dec 2025'], fy: ['1 Apr 2025', '31 Mar 2026'] },
 ];
-const aiPrompt =
-  'Name IndiaTax, XML, all fields: Trades (Execution, Closed Lots), Open Positions (Lot), Cash Transactions, Prior Period Positions, Statement of Funds, Account Information, Financial Instrument Info';
 const toc = [
   { id: 'open', label: '1 · Open the form' },
   { id: 'name', label: '2 · Query name' },
@@ -224,8 +223,8 @@ const toc = [
       <div class="alt-body">
         <p>In Flex Queries, click <b>Configure with AI</b>, paste this prompt and click Generate Flex Query. Each prompt builds a whole new query, so send only this one.</p>
         <div class="prompt">
-          <div class="prompt-head"><b>Prompt · {aiPrompt.length}/200</b><button class="btn sm" data-copy={aiPrompt}><Icon name="copy" size={16} /><span>Copy</span></button></div>
-          <p>{aiPrompt}</p>
+          <div class="prompt-head"><b>Prompt · {FLEX_PROMPT.length}/200</b><button class="btn sm" data-copy={FLEX_PROMPT}><Icon name="copy" size={16} /><span>Copy</span></button></div>
+          <p>{FLEX_PROMPT}</p>
         </div>
         <p>The AI keeps a short default field list even when asked for all fields. Click <b>Edit Manually</b>, press <b>Select All</b> in every section, check the Query Name is <code>IndiaTax</code>, then Save — and continue from step 8. See IBKR's <a href="https://www.ibkrguides.com/clientportal/configure-flex-with-ai.htm">Configure Flex with AI</a> instructions.</p>
       </div>

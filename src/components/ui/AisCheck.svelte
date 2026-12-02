@@ -81,7 +81,7 @@
   {#if fig.otherCurrencies.length}
     <p class="note">Amounts in {fig.otherCurrencies.join(', ')} are not included above; the AIS report lists them separately.</p>
   {/if}
-  <p class="note">Calendar year {fig.calendarYear}, closing on {date(fig.closeDate)}. Gross amounts, before any US tax withheld.</p>
+  <p class="note">Calendar year {fig.calendarYear}, closing on {date(fig.closeDate)}. Gross amounts, before any US tax withheld. Your AIS entries are saved only in this browser and removed by “Clear this return”.</p>
 
   {#if filled.length}
     <div class="callout {mismatches.length ? 'warn' : 'success'} next">

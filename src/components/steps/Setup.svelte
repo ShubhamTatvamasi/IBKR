@@ -5,6 +5,7 @@
   import { SUPPORTED_AY, taxYear } from '../../lib/tax/years';
   import { coverage } from '../../lib/tax/engine';
   import { BASE, date } from '../../lib/ui/format';
+  import { FLEX_PROMPT } from '../../lib/ui/prompt';
   import type { IsoDate } from '../../lib/dates';
 
   // Local calendar date: the filing deadlines are Indian dates, not UTC ones.
@@ -28,9 +29,6 @@
       if (yearEndInput) yearEndInput.value = '';
     }
   }
-
-  const PROMPT =
-    'Name IndiaTax, XML, all fields: Trades (Execution, Closed Lots), Open Positions (Lot), Cash Transactions, Prior Period Positions, Statement of Funds, Account Information, Financial Instrument Info, Corporate Actions, Transfers, Change in Dividend Accruals';
 
   const RATES = [
     { v: 0, l: 'No tax (income below exemption)' },
@@ -216,8 +214,8 @@
       <summary><Icon name="sparkle" size={18} />Alternative: let IBKR's <b>Configure with AI</b> pick the sections</summary>
       <p class="muted">Performance &amp; Reports → Flex Queries → Configure with AI. Paste this one prompt and click Generate Flex Query — each prompt builds a whole new query, so don't send a second.</p>
       <div class="prompt">
-        <div class="prompt-head"><b>Prompt · {PROMPT.length}/200</b><CopyButton value={PROMPT} label="prompt" /></div>
-        <p>{PROMPT}</p>
+        <div class="prompt-head"><b>Prompt · {FLEX_PROMPT.length}/200</b><CopyButton value={FLEX_PROMPT} label="prompt" /></div>
+        <p>{FLEX_PROMPT}</p>
       </div>
       <div class="callout warn">
         <Icon name="warn" />
@@ -237,7 +235,10 @@
       </div>
       {#if !app.data}<button class="link-btn" onclick={() => app.loadSample()}>Use sample data</button>{/if}
     </div>
-    <input bind:this={input} type="file" accept=".xml,text/xml,application/xml" multiple hidden onchange={(e) => addTo(pickSlot, e.currentTarget.files)} />
+    <input bind:this={input} type="file" accept=".xml,text/xml,application/xml" multiple hidden onchange={async (e) => {
+      const el = e.currentTarget;
+      try { await addTo(pickSlot, el.files); } finally { el.value = ''; }
+    }} />
 
     <div class="slots">
       {#each slots as sl}

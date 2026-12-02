@@ -20,10 +20,15 @@ export interface LotToCheck {
   override?: LotOverride;
 }
 
-const valid = (o?: LotOverride) => ({
-  date: o?.openDate && /^\d{4}-\d{2}-\d{2}$/.test(o.openDate) ? o.openDate : undefined,
-  cost: o?.unitCost && Number(o.unitCost) >= 0 && o.unitCost.trim() !== '' ? new Decimal(o.unitCost) : undefined,
-});
+export function normalizeLotOverride(o?: LotOverride) {
+  const rawDate = o?.openDate?.trim();
+  const parsedDate = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? new Date(`${rawDate}T00:00:00Z`) : undefined;
+  const date = parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === rawDate ? rawDate : undefined;
+  const rawCost = o?.unitCost?.trim();
+  const numericCost = rawCost ? Number(rawCost) : NaN;
+  const cost = rawCost && Number.isFinite(numericCost) && numericCost >= 0 ? new Decimal(rawCost) : undefined;
+  return { date, cost };
+}
 
 /** Lots held or sold in the year with no cost, or opened on the day shares were transferred in. */
 export function lotsToCheck(data: FlexData, account: Account, ty: TaxYear, overrides: Record<string, LotOverride>): LotToCheck[] {
@@ -57,9 +62,9 @@ export function lotsToCheck(data: FlexData, account: Account, ty: TaxYear, overr
 
 /** A copy of the data with the user's purchase dates and costs applied to the matching lots. */
 export function applyLotOverrides(data: FlexData, overrides: Record<string, LotOverride>): FlexData {
-  const keys = Object.keys(overrides).filter((k) => valid(overrides[k]).date || valid(overrides[k]).cost);
+  const keys = Object.keys(overrides).filter((k) => normalizeLotOverride(overrides[k]).date || normalizeLotOverride(overrides[k]).cost);
   if (!keys.length) return data;
-  const pick = (accountId: string, conid: string, openDateTime: string) => valid(overrides[lotKey(accountId, conid, openDateTime)]);
+  const pick = (accountId: string, conid: string, openDateTime: string) => normalizeLotOverride(overrides[lotKey(accountId, conid, openDateTime)]);
   return {
     ...data,
     openLots: data.openLots.map((o) => {

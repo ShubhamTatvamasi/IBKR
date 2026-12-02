@@ -43,7 +43,7 @@ export interface Insights {
   faAggregateDate?: IsoDate;
   faBelowPenaltyThreshold: boolean;
   overWithheld: { symbol: string; country: Country; dividendForeign: Decimal; taxForeign: Decimal; ratePct: Decimal; capPct: number }[];
-  remittances: { depositsForeign: Decimal; withdrawalsForeign: Decimal; currency: string; count: number };
+  remittances: { depositsForeign: Decimal; withdrawalsForeign: Decimal; currency: string; count: number; otherCurrencies: string[] };
 }
 
 export function insights(data: FlexData, account: Account, ty: TaxYear, fa: FaResult, fx: Fx, log: Collector, today = todayIso()): Insights {
@@ -108,11 +108,13 @@ export function insights(data: FlexData, account: Account, ty: TaxYear, fa: FaRe
     .filter((o) => o.dividendForeign.gt(0) && o.ratePct.gt(o.capPct + 0.5));
 
   const transfers = fyCash.filter((t) => t.kind === 'transfer');
+  const baseTransfers = transfers.filter((t) => t.currency === account.baseCurrency);
   const remittances = {
-    depositsForeign: sum(transfers.filter((t) => t.amount.gt(0)).map((t) => t.amount)),
-    withdrawalsForeign: sum(transfers.filter((t) => t.amount.lt(0)).map((t) => t.amount.neg())),
+    depositsForeign: sum(baseTransfers.filter((t) => t.amount.gt(0)).map((t) => t.amount)),
+    withdrawalsForeign: sum(baseTransfers.filter((t) => t.amount.lt(0)).map((t) => t.amount.neg())),
     currency: account.baseCurrency,
     count: transfers.length,
+    otherCurrencies: [...new Set(transfers.filter((t) => t.currency !== account.baseCurrency).map((t) => t.currency))].sort(),
   };
 
   const faAggregate = combinedPeak(data, account, ty, fa, fx, log);

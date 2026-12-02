@@ -125,7 +125,7 @@ Money is `decimal.js` throughout and rounded to whole rupees only for display an
 - Validated against a real export (Oct 2026): Prior Period Positions give one row per trading day, priced at that day's close; IBKR splits one order into several same-timestamp lots (merged with weighted cost); statements start at first funding; years in progress are reported as provisional.
 - Mergers, spin-offs and transfers-in: adjust lots automatically instead of flagging (splits are already applied).
 - Activity Statement CSV as a fallback input.
-- RSU / transferred lots without cost: manual cost-at-vest entry.
+- RSU / transferred lots without cost: import cost-at-vest from payroll records (manual entry is available).
 - Earlier calendar years for Schedule FA (fixing past returns).
-- Advance-tax estimate and tax-loss candidates before 31 March.
+- Advance-tax estimates that also include non-IBKR income and TDS (the IBKR-only estimate is available).
 - Offline-installable app; Web Worker for very large files.

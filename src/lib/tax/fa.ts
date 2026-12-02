@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import { formatDate, type IsoDate } from '../dates';
+import { daysBetween, formatDate, type IsoDate } from '../dates';
 import type { Account, FlexData } from '../flex/model';
 import { type Collector, type Conversion, type Fx, type Settings } from './common';
 import { country, issuerCountry, type Country } from './countries';
@@ -363,7 +363,18 @@ function custodialAccount(
     const allReports = data.cashReports.filter((c) => c.accountId === account.accountId && c.toDate === closeDate);
     // Prefer the per-currency report, but accept the base-currency summary when that is all there is.
     const reportLevel = allReports.some((c) => c.levelOfDetail === 'Currency') ? 'Currency' : 'BASE_SUMMARY';
-    const reports = allReports.filter((c) => c.levelOfDetail === reportLevel);
+    const candidates = allReports.filter((c) => c.levelOfDetail === reportLevel);
+    // Overlapping exports often contain YTD and shorter-range reports ending on the same day.
+    // Pick one period per currency (the one whose opening is closest to 1 Jan), never sum them.
+    const byCurrency = new Map<string, (typeof candidates)[number]>();
+    for (const report of candidates) {
+      const key = report.currency === 'BASE_SUMMARY' ? account.baseCurrency : report.currency;
+      const previous = byCurrency.get(key);
+      if (!previous || Math.abs(daysBetween(ty.cyStart, report.fromDate)) < Math.abs(daysBetween(ty.cyStart, previous.fromDate))) {
+        byCurrency.set(key, report);
+      }
+    }
+    const reports = [...byCurrency.values()];
     if (reports.length) {
       row.cashQuality = 'approximate';
       let start = new Decimal(0);

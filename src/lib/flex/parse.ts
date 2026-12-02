@@ -1,5 +1,7 @@
 import Decimal from 'decimal.js';
-import { XMLParser } from 'fast-xml-parser';
+// The standalone validator currently requires Node's Buffer, so use the browser-compatible
+// validator bundled with the parser until that changes.
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { IsoDate } from '../dates';
 import type {
   Account,
@@ -93,11 +95,40 @@ export function emptyFlexData(): FlexData {
   };
 }
 
+/** A mutable staging copy. Decimal values are immutable and can safely be shared. */
+function cloneFlexData(d: FlexData): FlexData {
+  const rows = <T extends object>(xs: T[]): T[] => xs.map((x) => ({ ...x }));
+  const copy: FlexData = {
+    statements: d.statements.map((s) => ({ ...s, sections: new Set(s.sections), fields: new Map([...s.fields].map(([k, v]) => [k, new Set(v)])) })),
+    accounts: rows(d.accounts),
+    instruments: new Map([...d.instruments].map(([k, v]) => [k, { ...v }])),
+    closedLots: rows(d.closedLots),
+    openLots: rows(d.openLots),
+    cash: rows(d.cash),
+    prices: rows(d.prices),
+    funds: rows(d.funds),
+    cashReports: rows(d.cashReports),
+    corporateActions: rows(d.corporateActions),
+    transfers: rows(d.transfers),
+    dividendAccruals: rows(d.dividendAccruals),
+    unsupportedTrades: rows(d.unsupportedTrades),
+    sections: new Set(d.sections),
+    saleExecutions: d.saleExecutions,
+    fields: new Map([...d.fields].map(([k, v]) => [k, new Set(v)])),
+  };
+  seenKeys.set(copy, new Set(seenKeys.get(d)));
+  return copy;
+}
+
 /**
  * Parses one Activity Flex Query XML export and merges it into `into`.
  * Rows already present (from an overlapping export) are skipped.
  */
 export function parseFlexXml(xml: string, fileName: string, into: FlexData = emptyFlexData()): FlexData {
+  const valid = XMLValidator.validate(xml);
+  if (valid !== true) {
+    throw new FlexParseError(`${fileName}: not valid XML (${valid.err.msg} at line ${valid.err.line}, column ${valid.err.col})`);
+  }
   let doc: Node[];
   try {
     doc = toNodes(parser.parse(xml));
@@ -114,10 +145,18 @@ export function parseFlexXml(xml: string, fileName: string, into: FlexData = emp
     throw new FlexParseError(`${fileName}: this is a "${root.attrs.type}" Flex Query; an Activity Flex Query is required.`);
   }
   const statements = root.children.find((n) => n.tag === 'FlexStatements')?.children ?? [];
-  for (const st of statements.filter((n) => n.tag === 'FlexStatement')) {
-    parseStatement(st, fileName, into);
+  const activityStatements = statements.filter((n) => n.tag === 'FlexStatement');
+  if (!activityStatements.length) {
+    throw new FlexParseError(`${fileName}: the Flex Query contains no statements. Export an Activity Flex Query for the required date range.`);
   }
-  resolveSymbolIds(into);
+  // Stage the whole file: a bad value near its end must not leave partial rows or coverage behind.
+  const staged = cloneFlexData(into);
+  for (const st of activityStatements) {
+    parseStatement(st, fileName, staged);
+  }
+  resolveSymbolIds(staged);
+  Object.assign(into, staged);
+  seenKeys.set(into, new Set(seenKeys.get(staged)));
   return into;
 }
 
@@ -126,7 +165,8 @@ function parseStatement(st: Node, fileName: string, d: FlexData) {
   const fromDate = toIsoDate(st.attrs.fromDate);
   const toDate = toIsoDate(st.attrs.toDate);
   if (!fromDate || !toDate) throw new FlexParseError(`${fileName}: statement has no from/to date`);
-  d.statements.push({ accountId, fromDate, toDate, fileName });
+  const info = { accountId, fromDate, toDate, fileName, sections: new Set<string>(), fields: new Map<string, Set<string>>(), saleExecutions: 0, closedLots: 0 };
+  d.statements.push(info);
 
   const keys = seenKeys.get(d) ?? new Set<string>();
   seenKeys.set(d, keys);
@@ -135,24 +175,43 @@ function parseStatement(st: Node, fileName: string, d: FlexData) {
   for (const section of st.children) {
     // A selected section with nothing in the period is still exported as an empty element.
     d.sections.add(section.tag);
+    info.sections.add(section.tag);
     const seen = d.fields.get(section.tag) ?? new Set<string>();
-    for (const k of Object.keys(section.attrs)) if (section.tag === 'AccountInformation') seen.add(k);
+    const localSeen = info.fields.get(section.tag) ?? new Set<string>();
+    for (const k of Object.keys(section.attrs)) {
+      if (section.tag === 'AccountInformation') {
+        seen.add(k);
+        localSeen.add(k);
+      }
+    }
     for (const row of section.children) {
-      for (const k of Object.keys(row.attrs)) seen.add(k);
+      for (const k of Object.keys(row.attrs)) {
+        seen.add(k);
+        localSeen.add(k);
+      }
+      // Row-level account IDs are optional when every row belongs to the containing statement.
+      // Normalize them before building de-duplication keys so equal IDs from two accounts cannot collide.
+      if (!row.attrs.accountId) row.attrs.accountId = accountId;
       // Queries built without the Conid field: key instruments by symbol until resolved.
       if (!row.attrs.conid && row.attrs.symbol) row.attrs.conid = `${SYMBOL_KEY}${row.attrs.symbol}|${row.attrs.currency ?? ''}`;
     }
     d.fields.set(section.tag, seen);
+    info.fields.set(section.tag, localSeen);
     switch (section.tag) {
       case 'AccountInformation':
-        addAccount(d, section.attrs);
+        addAccount(d, section.attrs, accountId);
         break;
       case 'SecuritiesInfo':
         for (const n of section.children) addInstrument(d, n.attrs);
         break;
-      case 'Trades':
+      case 'Trades': {
+        const salesBefore = d.saleExecutions;
+        const lotsBefore = d.closedLots.length;
         parseTrades(section.children, accountId, d, once);
+        info.saleExecutions += d.saleExecutions - salesBefore;
+        info.closedLots += d.closedLots.length - lotsBefore;
         break;
+      }
       case 'OpenPositions':
         for (const { attrs: a } of section.children) {
           // Lot rows carry an open date; without the Level of Detail field that is the only tell.
@@ -324,17 +383,20 @@ function resolveSymbolIds(d: FlexData) {
   }
 }
 
-function addAccount(d: FlexData, a: Attrs) {
-  if (!a.accountId || d.accounts.some((x) => x.accountId === a.accountId)) return;
+function addAccount(d: FlexData, a: Attrs, statementAccountId: string) {
+  const accountId = a.accountId || statementAccountId;
+  if (!accountId) return;
+  const prev = d.accounts.find((x) => x.accountId === accountId);
   const acct: Account = {
-    accountId: a.accountId,
-    name: a.name ?? '',
-    baseCurrency: a.currency ?? 'USD',
-    dateOpened: toIsoDate(a.dateOpened),
-    dateFunded: toIsoDate(a.dateFunded),
-    ibEntity: a.ibEntity || undefined,
+    accountId,
+    name: a.name || prev?.name || '',
+    baseCurrency: a.currency || prev?.baseCurrency || 'USD',
+    dateOpened: toIsoDate(a.dateOpened) ?? prev?.dateOpened,
+    dateFunded: toIsoDate(a.dateFunded) ?? prev?.dateFunded,
+    ibEntity: a.ibEntity || prev?.ibEntity,
   };
-  d.accounts.push(acct);
+  if (prev) Object.assign(prev, acct);
+  else d.accounts.push(acct);
 }
 
 function addInstrument(d: FlexData, a: Attrs) {
@@ -397,7 +459,8 @@ function parseTrades(rows: Node[], accountId: string, d: FlexData, once: (k: str
       commission = new Decimal(0);
       proceedsSource = 'derived';
     }
-    const key = `cl|${a.accountId}|${sameTrade ? (parent?.tradeID ?? parent?.transactionID) : a.dateTime}|${a.conid}|${a.openDateTime}|${a.quantity}|${a.cost}`;
+    const executionKey = parent?.tradeID ?? parent?.transactionID ?? `${parent?.dateTime ?? a.dateTime}|${parent?.quantity ?? ''}|${parent?.proceeds ?? ''}`;
+    const key = `cl|${a.accountId}|${sameTrade ? executionKey : a.dateTime}|${a.conid}|${a.openDateTime}|${a.quantity}|${a.cost}`;
     if (!once(key)) continue;
     d.closedLots.push({
       accountId: a.accountId ?? accountId,

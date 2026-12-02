@@ -5,7 +5,7 @@ import { accountsIn, buildCombinedReport, currenciesIn, sectionChecklist, type R
 import { Fx, type RateOverrides } from '../lib/tax/fx';
 import { defaultAy, taxYear } from '../lib/tax/years';
 import type { EntityOverrides } from '../lib/export/pack';
-import { BASE, persist, store } from '../lib/ui/format';
+import { BASE, clearStored, persist, removeStored, store } from '../lib/ui/format';
 import { entityFor } from '../lib/assets';
 import { applyYearEnd, parseYearEnd } from '../lib/export/yearend';
 
@@ -41,6 +41,8 @@ function parseHash(): { step: StepId; schedule: ScheduleId } {
 }
 
 class AppState {
+  private ingestVersion = 0;
+
   files = $state.raw<LoadedFile[]>([]);
   data = $state.raw<FlexData | null>(null);
   fx = $state.raw<Fx | null>(null);
@@ -84,7 +86,10 @@ class AppState {
   /** Missing company addresses count as review items for Schedule FA A3 — only for ROR filers. */
   missingAddresses = $derived(
     this.report?.settings.residency === 'ROR'
-      ? [...new Set(this.report.fa.a3.filter((r) => entityFor(r.lot.symbol, r.isin, r.entityName, this.entities).source === 'missing').map((r) => r.lot.symbol))]
+      ? [...new Set(this.report.fa.a3.filter((r) => {
+          const e = entityFor(r.lot.symbol, r.isin, r.entityName, this.entities);
+          return !e.address.trim() || !e.zip.trim();
+        }).map((r) => r.lot.symbol))]
       : [],
   );
   /** Blocking problems: errors other than missing rates, plus each missing exchange rate. */
@@ -130,8 +135,7 @@ class AppState {
     if (!list?.length) return;
     const incoming = await Promise.all([...list].map(async (f) => ({ name: f.name, size: f.size, text: await f.text() })));
     const keep = this.isSample ? [] : this.files.filter((f) => !incoming.some((i) => i.name === f.name));
-    this.isSample = false;
-    await this.ingest([...keep, ...incoming]);
+    await this.ingest([...keep, ...incoming], false);
   }
 
   /** Loads last year's year-end file: losses to bring forward, lot corrections, addresses, choices. */
@@ -172,9 +176,8 @@ class AppState {
           return { name, size: text.length, text };
         }),
       );
-      this.isSample = true;
       this.ay = 2026;
-      await this.ingest(files);
+      await this.ingest(files, true);
     } catch (e) {
       this.isSample = false;
       this.loadError = (e as Error).message;
@@ -184,8 +187,12 @@ class AppState {
   }
 
   clear() {
+    for (const fig of this.report?.ais ?? []) removeStored(`ais:${fig.accountId}:${fig.calendarYear}`);
+    this.ingestVersion++;
+    this.busy = false;
     this.files = [];
     this.data = null;
+    this.fx = null;
     this.rateOverrides = {};
     this.copied = {};
     this.downloaded = {};
@@ -196,23 +203,26 @@ class AppState {
 
   /** Clear the return and the saved settings, addresses and TIN kept in this browser. */
   forget() {
-    try {
-      localStorage.removeItem('ibkr-tax:settings');
-      localStorage.removeItem('ibkr-tax:entities');
-    } catch {
-      /* storage unavailable */
-    }
+    removeStored('settings');
+    removeStored('entities');
+    clearStored('ais:');
     this.settings = typeof structuredClone === 'function' ? structuredClone(DEFAULT_SETTINGS) : (JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as Settings);
     this.entities = {};
     this.clear();
   }
 
-  private async ingest(next: LoadedFile[]) {
+  private async ingest(next: LoadedFile[], sample = this.isSample) {
+    const version = ++this.ingestVersion;
     this.busy = true;
     this.loadError = '';
+    // Invalidate the old report immediately; never show it beside a different set of files.
+    this.data = null;
+    this.fx = null;
+    this.copied = {};
+    this.downloaded = {};
+    let files: LoadedFile[] = [];
     try {
       const merged = emptyFlexData();
-      const files: LoadedFile[] = [];
       for (const f of next) {
         try {
           parseFlexXml(f.text, f.name, merged);
@@ -221,19 +231,26 @@ class AppState {
           files.push({ ...f, error: (e as Error).message });
         }
       }
-      this.files = files;
       if (!merged.statements.length) {
-        this.data = null;
+        this.files = files;
+        this.isSample = false;
         return;
       }
-      this.fx = await Fx.load(currenciesIn(merged), BASE);
+      const fx = await Fx.load(currenciesIn(merged), BASE);
+      if (version !== this.ingestVersion) return;
+      this.files = files;
+      this.fx = fx;
       this.data = merged;
+      this.isSample = sample;
       const ids = accountsIn(merged).map((a) => a.accountId);
       if (!ids.includes(this.accountId)) this.accountId = ids.length > 1 ? ALL_ACCOUNTS : (ids[0] ?? '');
     } catch (e) {
+      if (version !== this.ingestVersion) return;
+      this.files = files;
+      this.isSample = false;
       this.loadError = (e as Error).message;
     } finally {
-      this.busy = false;
+      if (version === this.ingestVersion) this.busy = false;
     }
   }
 }

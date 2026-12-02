@@ -82,13 +82,23 @@
         <span>Withdrawals</span><b class="num">{money(ins.remittances.withdrawalsForeign, ins.remittances.currency)}</b>
       </div>
       <p class="note">Remittances under LRS above ₹10 lakh in a financial year attract tax collected at source by your bank. It is not a cost — claim it as a credit in your return (it shows in Form 26AS).</p>
+      {#if ins.remittances.otherCurrencies.length}<p class="note">Amounts in {ins.remittances.otherCurrencies.join(', ')} are not included in these {ins.remittances.currency} totals; review them separately.</p>{/if}
     {:else}
       <p class="empty-line"><Icon name="info" size={18} />No deposits or withdrawals in this financial year.</p>
     {/if}
   </section>
 </div>
 
-<Planning />
+{#if r.foreignIncomeTaxable && r.year.ayStart >= 2026}
+  <Planning />
+{:else}
+  <section class="card">
+    <h3>Planning estimates not applicable</h3>
+    <p class="muted">
+      {#if !r.foreignIncomeTaxable}This foreign income is not taxable for your selected residential status, so the regime, advance-tax and loss-harvesting estimates are hidden.{:else}The regime comparison uses rules from FY 2025-26 onward and is not shown for this earlier return.{/if}
+    </p>
+  </section>
+{/if}
 
 <div class="table-caption"><div><h3>Open lots</h3><p>Rupee cost at the SBI rate on each purchase date; value at the latest price and rate.</p></div></div>
 <div class="table-wrap">

@@ -2,8 +2,12 @@ node_modules/
 dist/
 .astro/
 .DS_Store
-# never commit real broker statements
+# never commit real broker statements or generated filing packs
+private/
 samples/private/
+/*.xml
+/*.csv
+/*.zip
 *.flex.csv
 *.flex.xml
 
