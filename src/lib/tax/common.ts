@@ -6,6 +6,8 @@ export interface Settings {
   cgFxMethod: 'split' | 'gain';
   /** Schedule FA income/proceeds columns: rate on the transaction date, or on 31 December. */
   faIncomeRate: 'txn' | 'cyEnd';
+  /** Schedule FA A2 balance: cash only, or cash plus the market value of the holdings. */
+  faA2Basis: 'cash' | 'total';
   /** Broker interest: 31 March rate (Rule 115/206 "other income") or the month-end before each credit. */
   interestRate: 'fyEnd' | 'monthly';
   /** Your marginal rate incl. surcharge and cess, used for the FTC "tax payable in India" limit. */
@@ -48,6 +50,9 @@ export const DEFAULT_SETTINGS: Settings = {
   cgFxMethod: 'gain',
   // CBDT filing instructions convert Schedule FA income at the 31 December rate.
   faIncomeRate: 'cyEnd',
+  // A2 is the custodial account; reporting cash only keeps it separate from the A3 holdings.
+  // Some CAs report the total account value instead — exposed as a choice rather than decided silently.
+  faA2Basis: 'cash',
   interestRate: 'fyEnd',
   marginalRatePct: 31.2,
   residency: 'ROR',

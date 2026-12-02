@@ -16,7 +16,7 @@ const rates = [
   { what: 'Capital gains', when: 'Last day of the month before the month of sale', note: 'Cost: month before purchase, when converted separately' },
   { what: 'Dividends', when: 'Last day of the month before the month of payment' },
   { what: 'Foreign tax withheld', when: 'Last day of the month before the month of deduction' },
-  { what: 'Broker interest', when: '31 March, the last day of the financial year', note: 'Setting: month-end before each credit' },
+  { what: 'Broker interest', when: '31 March, the last day of the financial year', note: 'Setting: month-end before each credit; while the year is running, the latest export date' },
   { what: 'Schedule FA · initial value', when: 'The acquisition date' },
   { what: 'Schedule FA · peak value', when: 'Every day of the year — the peak of the rupee series' },
   { what: 'Schedule FA · closing value', when: '31 December' },
@@ -82,7 +82,7 @@ const rates = [
       <div class="rule"><Icon name="coins" /><div><b>Initial value</b><p>Cost of the shares held at the start of the year — or at purchase, if bought during it — including commission.</p></div></div>
       <div class="rule"><Icon name="trend" /><div><b>Peak value</b><p>Highest of shares held × that day's price × that day's SBI rate. Prices come from IBKR's Prior Period Positions; without it the peak is estimated from purchase, sale and year-end prices and marked approximate.</p></div></div>
       <div class="rule"><Icon name="receipt" /><div><b>Amounts credited</b><p>Dividends go only to lots held on the day before the ex-date, split by share count.</p></div></div>
-      <div class="rule"><Icon name="building" /><div><b>Table A2 — the IBKR account</b><p>Peak and closing cash, rebuilt day by day from the Statement of Funds. Gross dividends, interest and sale proceeds each get their own row.</p></div></div>
+      <div class="rule"><Icon name="building" /><div><b>Table A2 — the IBKR account</b><p>Peak and closing balance, rebuilt day by day from the Statement of Funds. Choose <b>cash only</b> (the shares are already in A3) or <b>total account value</b> (cash plus holdings) in Review. Gross dividends, interest and sale proceeds each get their own row.</p></div></div>
       <div class="rule"><Icon name="warn" /><div><b>Penalty</b><p>₹10 lakh under the Black Money Act for non-disclosure; none if foreign assets other than immovable property total ₹20 lakh or less. Disclosure is still required.</p></div></div>
     </div>
   </section>
@@ -91,7 +91,7 @@ const rates = [
     <h2><span class="h-icon"><Icon name="trend" size={18} /></span>Capital gains</h2>
     <div class="rule-list">
       <div class="rule"><Icon name="check-circle" /><div><b>First in, first out by default</b><p>For identical shares, CBDT circulars and case law apply FIFO, so sales are re-matched to the oldest lots even when IBKR used another method. Switch to IBKR's own matching under Method choices if you identified the lot at the time of sale.</p></div></div>
-      <div class="rule"><Icon name="clock" /><div><b>Unlisted in India</b><p>Long-term only if held more than 24 months (36 months for sales before 23 July 2024), taxed at 12.5% without indexation. Short-term at slab rates. No section 112A exemption.</p></div></div>
+      <div class="rule"><Icon name="clock" /><div><b>Unlisted in India</b><p>Long-term only if held more than 24 months (36 months for sales before 23 July 2024). From 23 July 2024 long-term gains are taxed at 12.5% without indexation; earlier long-term sales were taxed at 20% with indexation, which this tool does not compute. Short-term at slab rates. No section 112A exemption.</p></div></div>
       <div class="rule"><Icon name="receipt" /><div><b>Commissions</b><p>Purchase commission is part of cost; sale commission is expenditure on transfer.</p></div></div>
       <div class="rule"><Icon name="calendar" /><div><b>Where it goes</b><p>Short-term in A5, long-term in B8. Table F splits gains by sale date into the five advance-tax periods, never negative — losses are absorbed by later gains in the same category.</p></div></div>
     </div>
@@ -121,6 +121,7 @@ const rates = [
       <div class="choice-card"><b>Lot matching</b><ul><li>First-in, first-out <span class="default">default</span></li><li>As IBKR matched the sale</li></ul></div>
       <div class="choice-card"><b>Capital gains conversion</b><ul><li>Dollar gain converted once at the sale-month rate <span class="default">default</span></li><li>Sale and cost converted separately</li></ul></div>
       <div class="choice-card"><b>Schedule FA income rate</b><ul><li>31 December <span class="default">default</span></li><li>Each transaction date</li></ul></div>
+      <div class="choice-card"><b>Schedule FA A2 balance</b><ul><li>Cash only <span class="default">default</span></li><li>Cash plus holdings (total account value)</li></ul></div>
       <div class="choice-card"><b>Broker interest rate</b><ul><li>31 March <span class="default">default</span></li><li>Month-end before each credit</li></ul></div>
     </div>
   </section>

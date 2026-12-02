@@ -17,7 +17,7 @@ export interface YearEndFile {
   carryForward: BroughtForwardLoss[];
   lotOverrides: Record<string, LotOverride>;
   entities: EntityOverrides;
-  choices: Pick<Settings, 'cgFxMethod' | 'faIncomeRate' | 'interestRate' | 'tin'>;
+  choices: Pick<Settings, 'cgFxMethod' | 'faIncomeRate' | 'faA2Basis' | 'interestRate' | 'tin'>;
 }
 
 const rupees = (d: { toDecimalPlaces: (n: number) => { toString(): string } }) => d.toDecimalPlaces(0).toString();
@@ -33,7 +33,7 @@ export function buildYearEnd(r: Report, entities: EntityOverrides, saved = new D
     carryForward: r.losses.carryForward.map((c) => ({ ay: c.ay, stcl: rupees(c.stcl), ltcl: rupees(c.ltcl) })),
     lotOverrides: r.settings.lotOverrides ?? {},
     entities,
-    choices: { cgFxMethod: r.settings.cgFxMethod, faIncomeRate: r.settings.faIncomeRate, interestRate: r.settings.interestRate, tin: r.settings.tin },
+    choices: { cgFxMethod: r.settings.cgFxMethod, faIncomeRate: r.settings.faIncomeRate, faA2Basis: r.settings.faA2Basis, interestRate: r.settings.interestRate, tin: r.settings.tin },
   };
 }
 
@@ -65,6 +65,7 @@ export function applyYearEnd(settings: Settings, f: YearEndFile, ayStart: number
   if (f.choices) {
     next.cgFxMethod = f.choices.cgFxMethod ?? next.cgFxMethod;
     next.faIncomeRate = f.choices.faIncomeRate ?? next.faIncomeRate;
+    next.faA2Basis = f.choices.faA2Basis ?? next.faA2Basis;
     next.interestRate = f.choices.interestRate ?? next.interestRate;
     if (f.choices.tin && !next.tin) next.tin = f.choices.tin;
     notes.push('Kept last year’s method choices, so the treatment stays consistent.');

@@ -11,6 +11,7 @@
   const r = $derived(app.report!);
   const inc = $derived(r.income);
   const ty = $derived(r.year);
+  const interestDate = $derived(r.periods.fy.inProgress ? r.periods.fy.needTo : ty.fyEnd);
   const ids = $derived(['os:div', 'os:int', ...QUARTER_LABELS.map((_, i) => `os:q${i}`)]);
 </script>
 
@@ -29,7 +30,7 @@
 {:else}
   <FieldGroup title="1 · Gross income chargeable to tax at normal applicable rates">
     <PortalField id="os:div" label="1a(i) Dividend income [other than (ii) and (iii)]" display={inr(inc.dividendTotalInr)} copy={raw(inc.dividendTotalInr)} hint={`${inc.dividends.length} payments · SBI rate for the month before each payment (${ty.law.conversionRule})`} />
-    <PortalField id="os:int" label="1b(ix) Others including interest from Companies, NBFCs & HFCs" display={inr(inc.interestTotalInr)} copy={raw(inc.interestTotalInr)} hint={`${inc.interest.length} broker interest credits · ${r.settings.interestRate === 'fyEnd' ? `SBI rate on ${date(ty.fyEnd)}` : 'month-end rates'}`} />
+    <PortalField id="os:int" label="1b(ix) Others including interest from Companies, NBFCs & HFCs" display={inr(inc.interestTotalInr)} copy={raw(inc.interestTotalInr)} hint={`${inc.interest.length} broker interest credits · ${r.settings.interestRate === 'fyEnd' ? `SBI rate on ${date(interestDate)}${r.periods.fy.inProgress ? ' (provisional)' : ''}` : 'month-end rates'}`} />
   </FieldGroup>
 
   <FieldGroup title="10 · Information about accrual/receipt of income from other sources" sub="Row 3(a) Dividend income referred in Sl. No. 1a(i) — by payment date, used for s.234C interest">

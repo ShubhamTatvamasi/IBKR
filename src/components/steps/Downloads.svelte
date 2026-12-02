@@ -63,13 +63,15 @@
     dialog?.showModal();
   }
 
+  const taxable = $derived(r.foreignIncomeTaxable);
+  const faRequired = $derived(r.settings.residency === 'ROR');
   const CHECKS = $derived(
     [
-      [r.foreign.form67.length > 0, `${r.year.law.ftcForm} filed and acknowledged before the return`],
-      [r.cg.rows.length > 0, 'Schedule CG: foreign shares under A5 / B8, not listed equity or 112A'],
-      [r.income.dividends.length + r.income.interest.length > 0, 'Schedule OS dividends are gross; FSI income matches CG and OS'],
-      [r.fa.a3.length > 0, `Schedule FA covers calendar year ${r.year.cyStart.slice(0, 4)} — including lots sold during the year`],
-      [r.fa.a3.length + r.fa.a2.length > 0, 'Foreign-assets question in Part B-TTI answered “Yes”'],
+      [taxable && r.foreign.form67.length > 0, `${r.year.law.ftcForm} filed and acknowledged before the return`],
+      [taxable && r.cg.rows.length > 0, 'Schedule CG: foreign shares under A5 / B8, not listed equity or 112A'],
+      [taxable && r.income.dividends.length + r.income.interest.length > 0, 'Schedule OS dividends are gross; FSI income matches CG and OS'],
+      [faRequired && r.fa.a3.length > 0, `Schedule FA covers calendar year ${r.year.cyStart.slice(0, 4)} — including lots sold during the year`],
+      [faRequired && r.fa.a3.length + r.fa.a2.length > 0, 'Foreign-assets question in Part B-TTI answered “Yes”'],
       [r.insights.remittances.count > 0, 'Tax collected at source on remittances claimed (from Form 26AS)'],
       [r.periods.fa.inProgress || r.periods.fy.inProgress, 'Re-exported from IBKR after the year ended — these figures are provisional'],
     ]
@@ -187,8 +189,11 @@
 </section>
 
 <div class="danger-zone">
-  <div><b>Finished?</b><p class="muted">Clear everything from this tab. Settings and addresses stay in this browser until you clear site data.</p></div>
-  <button class="btn danger" onclick={() => app.clear()}><Icon name="trash" size={18} />Clear data</button>
+  <div><b>Finished?</b><p class="muted">Clear this return from the tab. Settings, addresses and the foreign TIN stay in this browser until you forget them.</p></div>
+  <div class="dz-act">
+    <button class="btn" onclick={() => app.forget()}><Icon name="trash" size={18} />Forget saved settings</button>
+    <button class="btn danger" onclick={() => app.clear()}><Icon name="trash" size={18} />Clear this return</button>
+  </div>
 </div>
 
 <dialog bind:this={dialog} class="preview" onclose={() => (preview = null)}>
@@ -281,6 +286,7 @@
 
   .danger-zone { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 20px; padding: 16px 20px; border: 1px solid var(--border); border-radius: var(--r-lg); }
   .danger-zone p { font-size: 13px; }
+  .dz-act { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 
   .preview { width: min(1000px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--surface); color: var(--text); box-shadow: var(--sh-3); }
   .preview[open] { display: flex; flex-direction: column; }
@@ -302,5 +308,6 @@
     .d-act { grid-column: 1 / -1; }
     .d-act .btn { flex: 1; }
     .danger-zone { flex-direction: column; align-items: stretch; }
+    .dz-act .btn { flex: 1; }
   }
 </style>

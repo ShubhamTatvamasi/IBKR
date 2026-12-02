@@ -84,13 +84,17 @@ export function buildPack(r: Report, entities: EntityOverrides = {}): PackFile[]
     usedFor: ['Schedule CG'],
     category: 'schedule',
     table: [
-      ['Field', 'A5 Short-term (other assets)', 'B8 Long-term (other assets)'],
-      cgRow('a(ii) Full value of consideration', cg.stcg.saleInr, cg.ltcg.saleInr),
+      ['Field', 'A5 Short-term (unquoted shares)', 'B8 Long-term (unquoted shares)'],
+      cgRow('a(i)(a) Full value of consideration received/receivable in respect of unquoted shares', cg.stcg.saleInr, cg.ltcg.saleInr),
+      cgRow('a(i)(b) Fair market value of unquoted shares determined in the prescribed manner', cg.stcg.saleInr, cg.ltcg.saleInr),
+      cgRow('a(i)(c) Full value of consideration in respect of unquoted shares adopted as per section 50CA (higher of (a) or (b))', cg.stcg.saleInr, cg.ltcg.saleInr),
+      cgRow('a(ii) Full value of consideration in respect of assets other than unquoted shares', 0, 0),
+      cgRow('a(iii) Total (a(i)(c) + a(ii))', cg.stcg.saleInr, cg.ltcg.saleInr),
       cgRow('b(i) Cost of acquisition without indexation', cg.stcg.costInr, cg.ltcg.costInr),
       cgRow('b(ii) Cost of improvement without indexation', 0, 0),
       cgRow('b(iii) Expenditure wholly and exclusively in connection with transfer', cg.stcg.expensesInr, cg.ltcg.expensesInr),
-      cgRow('b(iv) Total', cg.stcg.costInr.add(cg.stcg.expensesInr), cg.ltcg.costInr.add(cg.ltcg.expensesInr)),
-      cgRow('c Balance', cg.stcg.gainInr, cg.ltcg.gainInr),
+      cgRow('b(iv) Total (b(i) + b(ii) + b(iii))', cg.stcg.costInr.add(cg.stcg.expensesInr), cg.ltcg.costInr.add(cg.ltcg.expensesInr)),
+      cgRow('c Balance (a(iii) - b(iv))', cg.stcg.gainInr, cg.ltcg.gainInr),
       ...QUARTER_LABELS.map((q, i) => cgRow(`Table F — ${q}`, r.losses.tableF.stcg[i], r.losses.tableF.ltcg[i])),
     ],
   });
@@ -146,7 +150,7 @@ export function buildPack(r: Report, entities: EntityOverrides = {}): PackFile[]
   add({
     name: '06_schedule_fa_A2.csv',
     title: 'Schedule FA — Table A2, custodial account',
-    description: `Your IBKR account for calendar year ${ty.cyStart.slice(0, 4)}: peak and closing cash, and gross amounts credited (one row per nature).`,
+    description: `Your IBKR account for calendar year ${ty.cyStart.slice(0, 4)}: peak and closing ${r.settings.faA2Basis === 'total' ? 'total account value (cash plus holdings)' : 'cash'}, and gross amounts credited (one row per nature).`,
     usedFor: ['Schedule FA'],
     category: 'schedule',
     table: [
@@ -204,7 +208,7 @@ export function buildPack(r: Report, entities: EntityOverrides = {}): PackFile[]
   add({
     name: 'working_interest.csv',
     title: 'Broker interest — every credit',
-    description: r.settings.interestRate === 'fyEnd' ? `Converted at the SBI rate on ${ty.fyEnd}.` : 'Converted at the SBI rate on the last day of the month before each credit.',
+    description: r.settings.interestRate === 'fyEnd' ? `Converted at the SBI rate on ${r.periods.fy.inProgress ? r.periods.fy.needTo : ty.fyEnd}${r.periods.fy.inProgress ? ' (provisional)' : ''}.` : 'Converted at the SBI rate on the last day of the month before each credit.',
     usedFor: ['Schedule OS'],
     category: 'working',
     table: [
@@ -270,10 +274,12 @@ export function buildPack(r: Report, entities: EntityOverrides = {}): PackFile[]
 function readme(r: Report, files: PackFile[]): string {
   const ty = r.year;
   const fd = (d: string) => formatDate(d);
-  const fa = r.fa.a3.length + r.fa.a2.length > 0;
-  const ftc = r.foreign.form67.length > 0;
-  const cg = r.cg.rows.length > 0;
-  const os = r.income.dividends.length + r.income.interest.length > 0;
+  const taxable = r.foreignIncomeTaxable;
+  const faRequired = r.settings.residency === 'ROR';
+  const fa = faRequired && r.fa.a3.length + r.fa.a2.length > 0;
+  const ftc = taxable && r.foreign.form67.length > 0;
+  const cg = taxable && r.cg.rows.length > 0;
+  const os = taxable && r.income.dividends.length + r.income.interest.length > 0;
   const provisional = r.periods.fa.inProgress || r.periods.fy.inProgress;
   const needed = files.filter((f) => f.category === 'schedule' && !f.empty);
 
@@ -296,6 +302,11 @@ function readme(r: Report, files: PackFile[]): string {
       : []),
     `Law: ${ty.law.act}. Conversions at SBI TT buying rates (${ty.law.conversionRule}${ftc ? `; foreign tax credit ${ty.law.ftcRule}` : ''}).`,
     `Schedule FA covers calendar year ${ty.cyStart.slice(0, 4)}${r.periods.fa.needFrom > ty.cyStart ? ` (from your account's start on ${fd(r.periods.fa.needFrom)})` : ''}. Other schedules cover ${fd(ty.fyStart)} – ${fd(ty.fyEnd)}.`,
+    ...(taxable
+      ? []
+      : [
+          `Residential status: ${r.settings.residency === 'RNOR' ? 'resident but not ordinarily resident (RNOR)' : 'non-resident'}. Income from these foreign shares is not taxable in India and Schedule FA is not required; the figures in this pack are for reference only.`,
+        ]),
     '',
     'What to file:',
     ...(steps.length ? steps.map((s, i) => `  ${i + 1}. ${s}`) : ['  Nothing to report from this account for this year.']),
@@ -312,7 +323,7 @@ function readme(r: Report, files: PackFile[]): string {
     `  Residential status: ${r.settings.residency}`,
     ...(cg ? [`  Capital gains conversion: ${r.settings.cgFxMethod === 'split' ? 'sale value and cost converted separately' : 'foreign-currency gain converted at the month-end rate before the sale'}`] : []),
     ...(fa ? [`  Schedule FA income and proceeds: ${r.settings.faIncomeRate === 'txn' ? 'SBI rate on the transaction date' : 'SBI rate on 31 December'}`] : []),
-    ...(r.income.interest.length ? [`  Broker interest: ${r.settings.interestRate === 'fyEnd' ? `SBI rate on ${fd(ty.fyEnd)}` : 'SBI rate at month-end before each credit'}`] : []),
+    ...(r.income.interest.length ? [`  Broker interest: ${r.settings.interestRate === 'fyEnd' ? `SBI rate on ${fd(r.periods.fy.inProgress ? r.periods.fy.needTo : ty.fyEnd)}${r.periods.fy.inProgress ? ' (provisional)' : ''}` : 'SBI rate at month-end before each credit'}`] : []),
     ...(ftc ? [`  Marginal tax rate (foreign tax credit limit): ${r.settings.marginalRatePct}%`] : []),
     '',
     'Method notes:',
@@ -321,12 +332,12 @@ function readme(r: Report, files: PackFile[]): string {
           '  Schedule FA A3: one row per purchase lot. Initial value = cost incl. commission x SBI rate on the purchase date.',
           "  Peak value = highest of (units held x that day's closing price x that day's SBI rate) during the calendar year.",
           `  Closing balance = units held x price x SBI rate on ${provisional && r.periods.fa.inProgress ? fd(r.fa.closeDate) + ' (provisional; 31 December once the year ends)' : '31 December'}.`,
-          '  Table A2: peak and closing cash from the daily cash balance; gross amounts credited, one row per nature.',
+          `  Table A2: peak and closing ${r.settings.faA2Basis === 'total' ? 'total account value (cash plus holdings)' : 'cash from the daily cash balance'}; gross amounts credited, one row per nature.`,
           '  When SBI published no rate on a date (holiday), the latest earlier rate is used — see exchange_rates_used.csv.',
           '  Names and addresses: your own entries, else the address book of public issuer records.',
         ]
       : []),
-    ...(cg ? ['  Capital gains: foreign shares are long-term only if held more than 24 months (12.5%, no indexation); short-term at slab rates.'] : []),
+    ...(cg ? ['  Capital gains: foreign shares are long-term only if held more than 24 months (36 months for sales before 23 July 2024). From 23 July 2024 long-term gains are 12.5% without indexation; earlier long-term sales were 20% with indexation, which this tool does not compute. Short-term gains are at slab rates.'] : []),
     ...(os ? [`  Dividends are reported gross; any withholding is claimed through Schedules FSI/TR and ${ty.law.ftcForm}.`] : []),
     '',
     'Warnings raised:',

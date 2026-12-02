@@ -281,7 +281,8 @@ select {
   background: var(--info-soft); color: var(--text); font-size: var(--fs-ui);
 }
 .callout .icon { color: var(--info); margin-top: 1px; }
-.callout b { display: block; margin-bottom: 2px; }
+.callout b { display: inline; }
+.callout > div > b:first-of-type { display: block; margin-bottom: 2px; }
 .callout p { color: var(--text-2); }
 .callout.warn { border-color: var(--warn); background: var(--warn-soft); }
 .callout.warn .icon { color: var(--warn); }

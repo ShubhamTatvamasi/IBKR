@@ -8,6 +8,7 @@
   import { QUARTER_LABELS } from '../../lib/tax/years';
   import { date, inr, money, num, raw } from '../../lib/ui/format';
   import type { CgTotals } from '../../lib/tax/cg';
+  import Decimal from 'decimal.js';
 
   const r = $derived(app.report!);
   const cg = $derived(r.cg);
@@ -30,18 +31,27 @@
     app.settings.broughtForward = app.settings.broughtForward.filter((_, j) => j !== i);
   }
 
+  const shortSub = 'Held 24 months or less (36 months for sales before 23 July 2024) · taxed at your slab rate';
+  const longSub = 'Held more than 24 months (36 months for sales before 23 July 2024) · 12.5% without indexation from 23 July 2024; earlier long-term sales were at 20% with indexation, which this tool does not compute';
   const sections = $derived(
     [
-      { key: 'a5', title: 'A5 · Short-term — from sale of assets other than at A1 or A2 or A3 or A4 above', sub: 'Held 24 months or less · taxed at your slab rate', t: cg.stcg, n: cg.rows.filter((x) => x.term === 'STCG').length },
-      { key: 'b8', title: 'B8 · Long-term — from sale of assets where B1 to B7 above are not applicable', sub: `Held more than 24 months · 12.5% without indexation (${ty.law.ltcgSection})`, t: cg.ltcg, n: cg.rows.filter((x) => x.term === 'LTCG').length },
+      { key: 'a5', title: 'A5 · Short-term — from sale of assets other than at A1 or A2 or A3 or A4 above', sub: shortSub, t: cg.stcg, n: cg.rows.filter((x) => x.term === 'STCG').length },
+      { key: 'b8', title: 'B8 · Long-term — from sale of assets where B1 to B7 above are not applicable', sub: longSub, t: cg.ltcg, n: cg.rows.filter((x) => x.term === 'LTCG').length },
     ].filter((s) => s.n > 0),
   );
-  const fields = (t: CgTotals) => [
-    { k: 'aii', label: 'a(ii) Full value of consideration in respect of securities other than unquoted shares', v: t.saleInr, hint: 'Sum of sale values' },
+  // Foreign shares are "shares of a company other than quoted shares" to the portal, so the
+  // consideration goes in the unquoted-share block (a(i)), never in a(ii) (other assets).
+  const fields = (t: CgTotals): { k: string; label: string; v?: Decimal; hint: string; tone?: 'muted' | 'warn' }[] => [
+    { k: 'aia', label: 'a(i)(a) Full value of consideration received/receivable in respect of unquoted shares', v: t.saleInr, hint: 'The sale value of the foreign shares' },
+    { k: 'aib', label: 'a(i)(b) Fair market value of unquoted shares determined in the prescribed manner', v: t.saleInr, hint: 'For a sale on an exchange the market value is the sale value; use a valuation instead if section 50CA applies' },
+    { k: 'aic', label: 'a(i)(c) Full value of consideration in respect of unquoted shares adopted as per section 50CA (higher of (a) or (b))', v: t.saleInr, hint: 'Higher of a(i)(a) and a(i)(b)' },
+    { k: 'aii', label: 'a(ii) Full value of consideration in respect of assets other than unquoted shares', v: t.saleInr.mul(0), hint: 'Nil — every sale in this section is a foreign share', tone: 'muted' },
+    { k: 'aiii', label: 'a(iii) Total (a(i)(c) + a(ii))', v: t.saleInr, hint: 'Same as the unquoted-share consideration' },
     { k: 'bi', label: 'b(i) Cost of acquisition without indexation', v: t.costInr, hint: 'Purchase price plus buy commission' },
-    { k: 'bii', label: 'b(ii) Cost of improvement without indexation', v: undefined, hint: 'Not applicable to shares' },
+    { k: 'bii', label: 'b(ii) Cost of improvement without indexation', v: t.costInr.mul(0), hint: 'Not applicable to shares', tone: 'muted' },
     { k: 'biii', label: 'b(iii) Expenditure wholly and exclusively in connection with transfer', v: t.expensesInr, hint: 'Sale commissions' },
-    { k: 'c', label: 'c Balance', v: t.gainInr, hint: 'Portal computes this — check it matches' },
+    { k: 'biv', label: 'b(iv) Total (b(i) + b(ii) + b(iii))', v: t.costInr.add(t.expensesInr), hint: 'Cost plus transfer expenses' },
+    { k: 'c', label: 'c Balance (a(iii) − b(iv))', v: t.gainInr, hint: 'Portal computes this — check it matches' },
   ];
   const ids = $derived(sections.flatMap((s) => [...fields(s.t).filter((f) => f.v).map((f) => `cg:${s.key}:${f.k}`), ...QUARTER_LABELS.map((_, i) => `cg:${s.key}:q${i}`)]));
 </script>
@@ -52,6 +62,7 @@
     <div>
       <b>US shares go under “other assets”, not listed equity.</b>
       <p>They aren't listed on an Indian exchange and no STT is paid, so they use A5 / B8 — never A2 or Schedule 112A — and there is no ₹1.25 lakh exemption. Don't use the DTAA-rate rows; residents claim treaty relief through Schedules FSI and TR.</p>
+      <p>The portal treats a foreign share as an <b>unquoted share</b>, so enter the sale value in the a(i) block. a(i)(a), a(i)(b) and a(i)(c) are the same for an ordinary exchange sale; a(ii) stays 0 and a(iii) repeats the total.</p>
     </div>
   </div>
 </ScheduleHead>
@@ -68,7 +79,7 @@
           display={f.v ? inr(f.v) : '0'}
           copy={f.v ? raw(f.v) : undefined}
           hint={f.hint}
-          tone={f.v ? undefined : 'muted'}
+          tone={f.tone ?? (f.v ? undefined : 'muted')}
         />
       {/each}
     </FieldGroup>

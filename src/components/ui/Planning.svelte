@@ -3,9 +3,10 @@
   import { app } from '../state.svelte';
   import { advanceTax, compareRegimes, harvestIdeas } from '../../lib/tax/planning';
   import { date, inr, num } from '../../lib/ui/format';
+  import { todayIso } from '../../lib/dates';
 
   const r = $derived(app.report!);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const inProgress = $derived(r.periods.fy.inProgress);
   const harvest = $derived(harvestIdeas(r));
   const instalments = $derived(advanceTax(r, today));

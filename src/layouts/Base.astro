@@ -11,6 +11,17 @@ const {
 } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const canonical = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: 'IBKR India Tax',
+  url: new URL(base, Astro.site ?? Astro.url).href,
+  applicationCategory: 'FinanceApplication',
+  operatingSystem: 'Any',
+  isAccessibleForFree: true,
+  description,
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR' },
+};
 ---
 <!doctype html>
 <html lang="en-IN">
@@ -29,6 +40,8 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
     <meta name="twitter:description" content={description} />
     <meta name="theme-color" content="#0e1a2b" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0a121e" media="(prefers-color-scheme: dark)" />
+    <link rel="sitemap" type="application/xml" href={`${base}sitemap.xml`} />
+    <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />
     {/* Only same-origin network access: statements cannot be sent anywhere. Off in dev (HMR websocket). */}
     {import.meta.env.PROD && (
       <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />

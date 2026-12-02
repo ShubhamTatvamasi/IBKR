@@ -59,6 +59,9 @@ const pdf = await getDocumentProxy(await loadCard());
 const { text } = await extractText(pdf, { mergePages: true });
 const card = parseCard(text);
 console.log(`SBI card ${card.date} ${card.time ?? ''}`);
+const missing = CURRENCIES.filter((ccy) => !card.rates[ccy]);
+if (missing.length) console.warn(`SBI card ${card.date} did not contain ${missing.join(', ')} — those files keep their existing rates.`);
+if (!Object.keys(card.rates).length) throw new Error('no SBI rates could be read from the card — the layout may have changed');
 
 let changed = false;
 const index = await readJson('index.json', { currencies: {} });

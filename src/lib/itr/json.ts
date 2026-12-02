@@ -109,11 +109,14 @@ const nonNeg = (d: Decimal | undefined) => Math.max(0, int(d));
 export function itrSchedules(r: Report, entities: EntityOverrides = {}): { schedules: ItrSchedules; issues: JsonIssue[] } {
   const issues: JsonIssue[] = [];
   const { fa, foreign, settings } = r;
+  // Schedule FA is for residents who are ordinarily resident; RNOR and non-residents file none.
+  const faRequired = settings.residency === 'ROR';
 
   const a2: CustodialAccountJson[] = [];
-  for (const a of fa.a2) {
+  for (const a of faRequired ? fa.a2 : []) {
     if (!a.account.dateOpened) issues.push({ schedule: 'FA A2', message: `Account opening date for ${a.account.accountId} is missing (Account Information → Date Opened).` });
     if (!a.peak) issues.push({ schedule: 'FA A2', message: `Peak balance for ${a.account.accountId} could not be computed.` });
+    if (a.closing === undefined) issues.push({ schedule: 'FA A2', message: `Closing balance for ${a.account.accountId} could not be computed.` });
     const natures = a.credited.length ? a.credited : [{ code: 'N' as const, inr: new Decimal(0) }];
     for (const n of natures) {
       a2.push({
@@ -133,10 +136,12 @@ export function itrSchedules(r: Report, entities: EntityOverrides = {}): { sched
     }
   }
 
-  const a3: EquityInterestJson[] = fa.a3.map((row) => {
+  const a3: EquityInterestJson[] = (faRequired ? fa.a3 : []).map((row) => {
     const e = entityFor(row.lot.symbol, row.isin, row.entityName, entities);
     if (!e.address.trim() || !e.zip.trim()) issues.push({ schedule: 'FA A3', message: `${row.lot.symbol}: company address or ZIP is missing — fill it in Review issues.` });
     if (!row.initial) issues.push({ schedule: 'FA A3', message: `${row.lot.symbol} bought ${row.acquired}: initial value is missing (exchange rate).` });
+    if (!row.peak) issues.push({ schedule: 'FA A3', message: `${row.lot.symbol} bought ${row.acquired}: peak value is missing — add Prior Period Positions or check the price date.` });
+    if (row.qtyEnd.gt(0) && !row.closing) issues.push({ schedule: 'FA A3', message: `${row.lot.symbol} bought ${row.acquired}: closing value is missing — no price for the closing date.` });
     if (!row.country.itrCode) issues.push({ schedule: 'FA A3', message: `${row.lot.symbol}: country code unknown.` });
     return {
       CountryName: cleanText(row.country.name, 55),

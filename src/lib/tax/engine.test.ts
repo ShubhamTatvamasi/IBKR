@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseFlexXml } from '../flex/parse';
+import { emptyFlexData, parseFlexXml } from '../flex/parse';
 import { TtbrTable } from '../fx/ttbr';
 import { DEFAULT_SETTINGS } from './common';
 import { accountsIn, buildCombinedReport, buildReport } from './engine';
@@ -75,11 +75,25 @@ describe('engine on the fictional sample exports (AY 2026-27)', () => {
     expect(us.foreignTaxInr.sub(us.reliefInr).abs().lt(5)).toBe(true);
   });
 
+  it('attributes cash interest to the IBKR entity’s country, not automatically the US', () => {
+    const ireland = buildReport(data, { ...account, ibEntity: 'IB-IE' }, 2026, DEFAULT_SETTINGS, fx, { today: '2026-10-10' });
+    expect(ireland.income.interest[0].country.iso).toBe('IE');
+  });
+
   it('builds the A2 custodial account row from daily cash', () => {
     const a2 = report.fa.a2[0];
     expect(a2.cashQuality).toBe('daily');
+    expect(a2.basis).toBe('cash');
     expect(a2.peak!.inr.gt(a2.closing!)).toBe(true);
     expect(a2.credited.map((c) => c.code)).toEqual(['D', 'I', 'S']);
+  });
+
+  it('can report the total account value in A2', () => {
+    const cash = buildReport(data, account, 2026, DEFAULT_SETTINGS, fx, { today: '2026-10-10' }).fa.a2[0];
+    const total = buildReport(data, account, 2026, { ...DEFAULT_SETTINGS, faA2Basis: 'total' }, fx, { today: '2026-10-10' }).fa.a2[0];
+    expect(total.basis).toBe('total');
+    expect(total.peak!.inr.gte(cash.peak!.inr)).toBe(true);
+    expect(total.closing!.gte(cash.closing!)).toBe(true);
   });
 
   it('derives insights from the latest holdings', () => {
@@ -358,6 +372,8 @@ describe('residential status', () => {
     const { schedules } = itrSchedules(r, {});
     expect(schedules.ScheduleFSI).toBeUndefined();
     expect(schedules.ScheduleTR1).toBeUndefined();
+    expect(schedules.ScheduleFA.DtlsForeignCustodialAcc).toEqual([]);
+    expect(schedules.ScheduleFA.DtlsForeignEquityDebtInterest).toEqual([]);
     const { buildPack } = await import('../export/pack');
     expect(buildPack(r).filter((f) => f.category === 'schedule' && !f.empty)).toEqual([]);
   });
@@ -414,5 +430,63 @@ describe('lot matching on the sample', () => {
     expect(fifo.cg.ltcg.gainInr.toNumber()).toBeCloseTo(ibkr.cg.ltcg.gainInr.toNumber(), 6);
     expect(fifo.fa.a3.length).toBe(ibkr.fa.a3.length);
     expect(fifo.warnings.some((w) => w.area === 'Lot matching')).toBe(false);
+  });
+});
+
+describe('long-term clock and filing-pack mapping', () => {
+  const { data, fx } = load();
+  const account = accountsIn(data)[0];
+  const report = buildReport(data, account, 2026, DEFAULT_SETTINGS, fx, { today: '2026-10-10' });
+
+  it('counts down from today, not the last statement date', () => {
+    const nvda = report.insights.holdings.find((h) => h.symbol === 'NVDA')!;
+    expect(nvda.longTermFrom).toBe('2027-03-11');
+    expect(nvda.daysToLongTerm).toBe(152); // 10 Oct 2026 → 11 Mar 2027, not 31 Mar 2026 → 11 Mar 2027
+  });
+
+  it('puts foreign shares in the portal’s unquoted-share fields', async () => {
+    const { buildPack } = await import('../export/pack');
+    const file = buildPack(report).find((f) => f.name.endsWith('02_schedule_cg.csv'))!;
+    expect(file.content).toContain('a(i)(c) Full value of consideration in respect of unquoted shares adopted as per section 50CA');
+    expect(file.content).toContain('a(ii) Full value of consideration in respect of assets other than unquoted shares,0,0');
+    expect(file.content).toContain('a(iii) Total (a(i)(c) + a(ii))');
+  });
+});
+
+describe('Schedule FSI capital gains set-off', () => {
+  const cg = (st: number, lt: number) => {
+    const lot = (closeDate: string, term: 'STCG' | 'LTCG', gainInr: number) => ({ lot: { conid: '1', symbol: 'X', closeDate }, term, gainInr: new Decimal(gainInr) });
+    return { rows: [lot('2025-06-01', 'STCG', st), lot('2025-06-02', 'LTCG', lt)] } as unknown as import('./cg').CgResult;
+  };
+  const inc = { dividends: [], interest: [], taxes: [], refunds: [], ftc: [] } as unknown as import('./income').IncomeResult;
+
+  it('nets a short-term loss against a long-term gain', async () => {
+    const { foreignIncome } = await import('./foreign');
+    const data = emptyFlexData();
+    data.instruments.set('1', { conid: '1', symbol: 'X', description: 'X', assetCategory: 'STK', issuerCountryCode: 'US' });
+    const out = foreignIncome(data, cg(-100, 200), inc, DEFAULT_SETTINGS);
+    expect(out.fsi[0].heads[0].incomeInr.toNumber()).toBe(100);
+    expect(out.fsi[0].heads[0].indianTaxInr.toNumber()).toBeCloseTo(13, 6);
+  });
+
+  it('reports no capital-gains head when the country has a net loss', async () => {
+    const { foreignIncome } = await import('./foreign');
+    const data = emptyFlexData();
+    data.instruments.set('1', { conid: '1', symbol: 'X', description: 'X', assetCategory: 'STK', issuerCountryCode: 'US' });
+    const out = foreignIncome(data, cg(-300, 200), inc, DEFAULT_SETTINGS);
+    expect(out.fsi).toEqual([]);
+  });
+});
+
+describe('A2 cash fallback', () => {
+  it('uses a base-currency Cash Report when Statement of Funds is absent', () => {
+    const xml = `<FlexQueryResponse type="AF"><FlexStatements><FlexStatement accountId="U1" fromDate="20250101" toDate="20251231">
+      <AccountInformation accountId="U1" currency="USD" name="T" dateOpened="20200101" dateFunded="20200101" />
+      <CashReport><CashReportCurrency accountId="U1" currency="BASE_SUMMARY" levelOfDetail="BASE_SUMMARY" fromDate="20250101" toDate="20251231" startingCash="1000" endingCash="2000" /></CashReport>
+    </FlexStatement></FlexStatements></FlexQueryResponse>`;
+    const data = parseFlexXml(xml, 'cash.xml');
+    const r = buildReport(data, accountsIn(data)[0], 2026, DEFAULT_SETTINGS, load().fx, { today: '2026-10-10' });
+    expect(r.fa.a2[0].cashQuality).toBe('approximate');
+    expect(r.fa.a2[0].closing?.toNumber()).toBeGreaterThan(0);
   });
 });

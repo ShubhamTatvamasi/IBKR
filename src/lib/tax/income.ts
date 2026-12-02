@@ -2,8 +2,9 @@ import type { IsoDate } from '../dates';
 import Decimal from 'decimal.js';
 import type { Account, CashTxn, FlexData } from '../flex/model';
 import type { Collector, Conversion, Fx, Settings } from './common';
-import { issuerCountry, reliefSection, treatyArticle, TREATY_CAP, type Country, type ReliefSection } from './countries';
+import { country, issuerCountry, reliefSection, treatyArticle, TREATY_CAP, type Country, type ReliefSection } from './countries';
 import { inRange, quarterIndex, type TaxYear } from './years';
+import { institutionFor } from './fa';
 
 export interface IncomeRow {
   txn: CashTxn;
@@ -60,6 +61,16 @@ export interface IncomeResult {
 function countryOf(data: FlexData, t: CashTxn): Country {
   const inst = t.conid ? data.instruments.get(t.conid) : undefined;
   return issuerCountry(t.issuerCountryCode ?? inst?.issuerCountryCode, t.isin ?? inst?.isin);
+}
+
+/**
+ * Broker interest on cash is paid by the IBKR entity that holds the account (US, UK or Ireland),
+ * not by a US issuer. Bond/ETF interest keeps the issuer's country when the file identifies it.
+ */
+function countryOfInterest(data: FlexData, t: CashTxn, account: Account): Country {
+  const inst = t.conid ? data.instruments.get(t.conid) : undefined;
+  if (t.issuerCountryCode || t.isin || inst?.issuerCountryCode || inst?.isin) return countryOf(data, t);
+  return country(institutionFor(account).countryIso);
 }
 
 /** `asOf` is set while the financial year is still running (the 31 March rate doesn't exist yet). */
@@ -138,7 +149,7 @@ export function income(data: FlexData, account: Account, ty: TaxYear, settings: 
       const conv = log.convert('Interest', () =>
         settings.interestRate === 'fyEnd' ? fx.on(t.amount, t.currency, asOf ?? ty.fyEnd) : fx.monthEndBefore(t.amount, t.currency, t.date),
       );
-      res.interest.push({ txn: t, description: t.description, country: countryOf(data, t), quarter: quarterIndex(t.date), conv, withheldForeign: new Decimal(0) });
+      res.interest.push({ txn: t, description: t.description, country: countryOfInterest(data, t, account), quarter: quarterIndex(t.date), conv, withheldForeign: new Decimal(0) });
       if (conv) res.interestTotalInr = res.interestTotalInr.add(conv.inr);
     }
   }
@@ -147,7 +158,7 @@ export function income(data: FlexData, account: Account, ty: TaxYear, settings: 
   for (const t of taxes) {
     const head = isInterestTax(t) ? 'interest' : 'dividend';
     const conv = log.convert('Foreign tax credit', () => fx.monthEndBefore(t.amount.neg(), t.currency, t.date));
-    res.taxes.push({ txn: t, head, country: head === 'interest' ? issuerCountry('US') : countryOf(data, t), conv });
+    res.taxes.push({ txn: t, head, country: head === 'interest' ? countryOfInterest(data, t, account) : countryOf(data, t), conv });
   }
 
   res.ftc = ftcGroups(res, settings, log);

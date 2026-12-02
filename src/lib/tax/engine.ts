@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import { daysBetween, formatDate, type IsoDate } from '../dates';
+import { daysBetween, formatDate, todayIso, type IsoDate } from '../dates';
 import type { Account, FlexData } from '../flex/model';
 import { capitalGains, nonNegativeAccrual, type CgResult, type CgTotals } from './cg';
 import { Collector, type Settings, type Warning } from './common';
@@ -124,7 +124,7 @@ export function buildReport(raw: FlexData, account: Account, ayStart: number, se
   const data = (settings.lotMatching ?? 'fifo') === 'fifo' ? fifo.data : corrected;
   const toCheck = lotsToCheck(raw, account, ty, settings.lotOverrides ?? {});
   const log = new Collector();
-  const today = opts.today ?? new Date().toISOString().slice(0, 10);
+  const today = opts.today ?? todayIso();
   const cov = coverage(data, account.accountId);
   const covered = cov.length ? cov.map((r) => (r.from === r.to ? `only ${formatDate(r.from)}` : `${formatDate(r.from)} – ${formatDate(r.to)}`)).join(', ') : 'no dates';
   const periods = {
@@ -193,7 +193,7 @@ export function buildReport(raw: FlexData, account: Account, ayStart: number, se
   const fa = scheduleFA(data, account, ty, settings, fx, log, periods.fa.inProgress ? periods.fa.needTo : undefined);
   const cg = capitalGains(data, account, ty, settings, fx, log);
   const inc = income(data, account, ty, settings, fx, log, periods.fy.inProgress ? periods.fy.needTo : undefined);
-  const ins = insights(data, account, ty, fa, fx, log);
+  const ins = insights(data, account, ty, fa, fx, log, today);
   const foreign = foreignIncome(data, cg, inc, settings);
   if (ty.newAct && foreign.totals.taxPaidInr.gte(100_000)) {
     log.add('warn', ty.law.ftcForm, `Foreign tax paid is ₹1 lakh or more, so ${ty.law.ftcForm} must be verified by an accountant (Rule 76(16)).`);

@@ -81,9 +81,9 @@ class AppState {
   });
   report = $derived(this.result.report);
 
-  /** Missing company addresses count as review items for Schedule FA A3. */
+  /** Missing company addresses count as review items for Schedule FA A3 — only for ROR filers. */
   missingAddresses = $derived(
-    this.report
+    this.report?.settings.residency === 'ROR'
       ? [...new Set(this.report.fa.a3.filter((r) => entityFor(r.lot.symbol, r.isin, r.entityName, this.entities).source === 'missing').map((r) => r.lot.symbol))]
       : [],
   );
@@ -92,17 +92,20 @@ class AppState {
     (this.report?.warnings.filter((w) => w.level === 'error' && !w.message.includes('enter it manually')).length ?? 0) + (this.report?.missingRates.length ?? 0),
   );
   /** Things only the user can supply: company addresses and the foreign TIN. */
-  /** Schedules FSI/TR (and so the foreign TIN) only apply when there is foreign income. */
-  needsTin = $derived(!!this.report?.foreign.fsi.length && !this.settings.tin.trim());
+  /** Schedules FSI/TR (and so the foreign TIN) only apply to a resident with taxable foreign income. */
+  needsTin = $derived(!!this.report?.foreignIncomeTaxable && !!this.report?.foreign.fsi.length && !this.settings.tin.trim());
   needsInput = $derived(this.report ? this.missingAddresses.length + (this.needsTin ? 1 : 0) : 0);
 
   constructor() {
     if (typeof window !== 'undefined') {
-      window.addEventListener('hashchange', () => {
+      const sync = () => {
         const h = parseHash();
         this.step = h.step;
         this.schedule = h.schedule;
-      });
+      };
+      // hashchange covers in-page links; popstate covers the browser back/forward buttons.
+      window.addEventListener('hashchange', sync);
+      window.addEventListener('popstate', sync);
     }
   }
 
@@ -189,6 +192,19 @@ class AppState {
     this.isSample = false;
     this.loadError = '';
     this.go('setup');
+  }
+
+  /** Clear the return and the saved settings, addresses and TIN kept in this browser. */
+  forget() {
+    try {
+      localStorage.removeItem('ibkr-tax:settings');
+      localStorage.removeItem('ibkr-tax:entities');
+    } catch {
+      /* storage unavailable */
+    }
+    this.settings = typeof structuredClone === 'function' ? structuredClone(DEFAULT_SETTINGS) : (JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as Settings);
+    this.entities = {};
+    this.clear();
   }
 
   private async ingest(next: LoadedFile[]) {

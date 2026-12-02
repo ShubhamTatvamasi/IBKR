@@ -30,8 +30,10 @@ export function date(d: string | undefined): string {
 
 export function store<T>(key: string, fallback: T): T {
   try {
+    // Clone the defaults so a stored settings object never mutates the module-level constant.
+    const base = typeof structuredClone === 'function' ? structuredClone(fallback) : (JSON.parse(JSON.stringify(fallback)) as T);
     const raw = localStorage.getItem(`ibkr-tax:${key}`);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+    return raw ? { ...base, ...JSON.parse(raw) } : base;
   } catch {
     return fallback;
   }

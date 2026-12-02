@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import type { IsoDate } from '../dates';
+import { formatDate, type IsoDate } from '../dates';
 import type { Account, FlexData } from '../flex/model';
 import { type Collector, type Conversion, type Fx, type Settings } from './common';
 import { country, issuerCountry, type Country } from './countries';
@@ -31,6 +31,8 @@ export interface FaA2Row {
   peak?: { inr: Decimal; date: IsoDate };
   closing?: Decimal;
   cashQuality: 'daily' | 'approximate' | 'missing';
+  /** Whether peak and closing are cash only or the total account value (cash + holdings). */
+  basis: 'cash' | 'total';
   credited: { nature: 'Dividend' | 'Interest' | 'Proceeds from sale'; code: 'D' | 'I' | 'S'; inr: Decimal }[];
 }
 
@@ -96,6 +98,9 @@ export function scheduleFA(data: FlexData, account: Account, ty: TaxYear, settin
 
     const inst = data.instruments.get(lot.conid);
     const ctry = issuerCountry(inst?.issuerCountryCode, inst?.isin);
+    if (!inst?.issuerCountryCode && !inst?.isin) {
+      log.add('warn', area, `${lot.symbol}: no ISIN or issuer country in the file, so A3 assumes the United States. Check the country before filing.`);
+    }
     const qtyEnd = heldAt(lot, closeDate);
 
     const startDate = lot.openDate >= cyStart ? lot.openDate : addDays(cyStart, -1);
@@ -104,7 +109,10 @@ export function scheduleFA(data: FlexData, account: Account, ty: TaxYear, settin
     // Peak: max over days of qty held × price × that day's TTBR (the INR series, not the USD one).
     const series = prices.get(lot.conid) ?? [];
     const candidates: { date: IsoDate; price: Decimal }[] = series.filter((p) => inRange(p.date, cyStart, closeDate));
-    if (lot.openDate >= cyStart) candidates.push({ date: lot.openDate, price: unitCostAt(lot, lot.openDate) });
+    if (lot.openDate >= cyStart) {
+      // Use the market close on the purchase day; cost is only a fallback when no price exists.
+      candidates.push({ date: lot.openDate, price: priceAt(series, lot.openDate) ?? unitCostAt(lot, lot.openDate) });
+    }
     for (const c of soldInYear) candidates.push({ date: c.closeDate, price: c.proceeds.div(c.quantity) });
     const closingPrice = priceAt(series, closeDate) ?? (ledger.snapshotDate === closeDate ? lot.snapshotMark : undefined);
     if (closingPrice) candidates.push({ date: closeDate, price: closingPrice });
@@ -120,6 +128,9 @@ export function scheduleFA(data: FlexData, account: Account, ty: TaxYear, settin
       if (qty.isZero()) continue;
       const conv = log.convert(area, () => fx.on(qty.mul(price), lot.currency, date));
       if (conv && (!peak || conv.inr.gt(peak.inr))) peak = { inr: conv.inr, date, qty, price, rate: conv.rate };
+    }
+    if (!peak) {
+      log.add('error', area, `${lot.symbol}: no price is available to compute the peak value for ${formatDate(startDate)} – ${formatDate(closeDate)}. Add Prior Period Positions to the Flex Query, or check that the holding has a market price.`);
     }
     const daysInSeries = series.filter((p) => inRange(p.date, cyStart, closeDate)).length;
     const peakQuality: FaA3Row['peakQuality'] = hasDaily && daysInSeries >= 20 ? 'daily' : 'approximate';
@@ -176,6 +187,61 @@ function pricesByConid(data: FlexData, accountId: string) {
   }
   for (const list of m.values()) list.sort((a, b) => a.date.localeCompare(b.date));
   return m;
+}
+
+/**
+ * The highest and closing total account value (cash + market value of every open lot) on the
+ * daily series, for the "total" A2 basis. Returns undefined when there is no daily cash series.
+ */
+function totalAccountValue(
+  data: FlexData,
+  account: Account,
+  ty: TaxYear,
+  a3: FaA3Row[],
+  cashDates: IsoDate[],
+  perCcy: Map<string, Map<IsoDate, Decimal>>,
+  opening: Map<string, Decimal>,
+  closeDate: IsoDate,
+  fx: Fx,
+  log: Collector,
+): { peak: { inr: Decimal; date: IsoDate }; closing: Decimal } | undefined {
+  const area = 'Schedule FA A2';
+  const series = pricesByConid(data, account.accountId);
+  const priceDates = [...series.values()].flatMap((list) => list.map((p) => p.date)).filter((d) => inRange(d, ty.cyStart, closeDate));
+  const dates = [...new Set([...cashDates, ...priceDates, closeDate])].sort();
+
+  const cashAt = (d: IsoDate) => {
+    let total = new Decimal(0);
+    for (const [ccy, m] of perCcy) {
+      let bal = opening.get(ccy);
+      for (const [date, b] of m) if (date <= d) bal = b;
+      if (!bal || bal.isZero()) continue;
+      const conv = log.convert(area, () => fx.on(bal, ccy, d));
+      if (conv) total = total.add(conv.inr);
+    }
+    return total;
+  };
+
+  let peak: { inr: Decimal; date: IsoDate } | undefined;
+  let closing: Decimal | undefined;
+  for (const d of dates) {
+    let total = cashAt(d);
+    for (const row of a3) {
+      const qty = heldAt(row.lot, d);
+      if (qty.lte(0)) continue;
+      // The A3 closing value already includes the year-end mark price; reuse it so A2 and A3 agree.
+      if (d === closeDate && row.closing) {
+        total = total.add(row.closing.inr);
+        continue;
+      }
+      const price = priceAt(series.get(row.lot.conid) ?? [], d) ?? unitCostAt(row.lot, d);
+      const conv = log.convert(area, () => fx.on(qty.mul(price), row.lot.currency, d));
+      if (conv) total = total.add(conv.inr);
+    }
+    if (!peak || total.gt(peak.inr)) peak = { inr: total, date: d };
+    if (d === closeDate) closing = total;
+  }
+  return peak && closing !== undefined ? { peak, closing } : undefined;
 }
 
 /** Latest price on or up to 7 days before `date`. */
@@ -238,7 +304,10 @@ function custodialAccount(
 ): FaA2Row {
   const area = 'Schedule FA A2';
   const inst = institutionFor(account);
-  const row: FaA2Row = { account, institution: inst, country: country(inst.countryIso), cashQuality: 'missing', credited: [] };
+  const row: FaA2Row = { account, institution: inst, country: country(inst.countryIso), cashQuality: 'missing', basis: settings.faA2Basis, credited: [] };
+  if (!account.ibEntity || !INSTITUTIONS[account.ibEntity]) {
+    log.add('warn', area, `The IBKR legal entity for ${account.accountId} is not in the file; A2 assumes Interactive Brokers LLC (US). Check the account's entity and correct the institution if needed.`);
+  }
   if (!account.dateOpened) log.add('warn', area, 'Account opening date missing — add "Date Opened" in the Account Information section.');
 
   // Daily cash balance per currency from Statement of Funds (last balance of each day).
@@ -279,22 +348,40 @@ function custodialAccount(
       if (!row.peak || total.gt(row.peak.inr)) row.peak = { inr: total, date: d };
       if (d === closeDate) row.closing = total;
     }
+    if (settings.faA2Basis === 'total') {
+      const built = totalAccountValue(data, account, ty, a3, dates, perCcy, opening, closeDate, fx, log);
+      if (built) {
+        row.peak = built.peak;
+        row.closing = built.closing;
+        row.basis = 'total';
+      } else {
+        row.basis = 'cash';
+        log.add('info', area, 'The total account value could not be built day by day, so A2 shows cash only.');
+      }
+    }
   } else {
-    const reports = data.cashReports.filter((c) => c.accountId === account.accountId && c.toDate === closeDate && c.levelOfDetail === 'Currency');
+    const allReports = data.cashReports.filter((c) => c.accountId === account.accountId && c.toDate === closeDate);
+    // Prefer the per-currency report, but accept the base-currency summary when that is all there is.
+    const reportLevel = allReports.some((c) => c.levelOfDetail === 'Currency') ? 'Currency' : 'BASE_SUMMARY';
+    const reports = allReports.filter((c) => c.levelOfDetail === reportLevel);
     if (reports.length) {
       row.cashQuality = 'approximate';
       let start = new Decimal(0);
       let end = new Decimal(0);
       for (const r of reports) {
-        const s = log.convert(area, () => fx.on(r.startingCash, r.currency, r.fromDate));
-        const e = log.convert(area, () => fx.on(r.endingCash, r.currency, closeDate));
+        const ccy = r.currency === 'BASE_SUMMARY' ? account.baseCurrency : r.currency;
+        const s = log.convert(area, () => fx.on(r.startingCash, ccy, r.fromDate));
+        const e = log.convert(area, () => fx.on(r.endingCash, ccy, closeDate));
         if (s) start = start.add(s.inr);
         if (e) end = end.add(e.inr);
       }
       row.closing = end;
       row.peak = start.gt(end) ? { inr: start, date: ty.cyStart } : { inr: end, date: closeDate };
+      row.basis = 'cash';
       log.add('warn', area, 'Peak cash balance approximated from opening/closing cash only. Add the Statement of Funds section for the true daily peak.');
+      if (settings.faA2Basis === 'total') log.add('info', area, 'A Cash Report alone cannot give the daily value of holdings, so A2 shows cash only. Add Statement of Funds for the total account value.');
     } else {
+      row.basis = 'cash';
       log.add('error', area, `No cash data for ${ty.cyStart.slice(0, 4)} (Statement of Funds, or a Cash Report ending 31 Dec) — A2 peak and closing balances are missing. This is usually fixed by the calendar-year export.`);
     }
   }

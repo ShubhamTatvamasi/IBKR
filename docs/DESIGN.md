@@ -62,8 +62,9 @@ tax is ₹1 lakh or more), section 197.
 
 If SBI published nothing on a date, the latest earlier card is used; gaps over 7 days are flagged.
 
-**Schedule FA** (calendar year; residents who are ordinarily resident). A2: the IBKR account, cash
-peak and closing from the daily balance, gross amounts credited — one row per nature of amount. A3:
+**Schedule FA** (calendar year; residents who are ordinarily resident). A2: the IBKR account, peak and
+closing from the daily balance — cash only by default, or the total account value (cash plus holdings) as
+a setting — with gross amounts credited, one row per nature of amount. A3:
 one row per purchase lot held at any time in the year, including lots sold (closing 0). Peak = max over
 days of shares held × price × that day's rate. Dividends credited only to lots held on the day before the
 ex-date. There is no official CSV upload for A2/A3, FSI, TR or non-112A capital gains (the ITR-2 utility ships CSV templates only for 112A, 115AD, IT, TCS and TDS); the CSVs follow the portal column order as a typing aid, and the full ITR JSON is the only machine import. Black
@@ -71,10 +72,12 @@ Money Act: ₹10 lakh penalty for non-disclosure, no penalty or prosecution if n
 assets total ₹20 lakh or less (disclosure still required).
 
 **Schedule CG.** US shares are not listed on a recognised Indian exchange: long-term only if held more
-than 24 months (36 months for sales before 23 Jul 2024), 12.5% without indexation; short-term at slab
-rates; no section 112A exemption. STCG in A5, LTCG in B8 (a(ii) full value of consideration, b(i) cost
-without indexation, b(iii) transfer expenses). Table F by sale date, never negative, losses absorbed by
-later gains in the same category.
+than 24 months (36 months for sales before 23 Jul 2024). From 23 Jul 2024 long-term gains are 12.5%
+without indexation; earlier long-term sales were 20% with indexation, which is not computed. Short-term
+gains are at slab rates; no section 112A exemption. STCG in A5, LTCG in B8. The portal treats a foreign
+share as an unquoted share, so consideration goes in the a(i)(a)/(b)/(c) block, a(ii) is nil, and a(iii)
+is the total; b(i) is cost without indexation and b(iii) transfer expenses. Table F by sale date, never
+negative, losses absorbed by later gains in the same category.
 
 **Schedule OS.** Dividends gross in 1a(i) with the item 10 quarterly breakup; broker interest in 1b(ix).
 Residents do not use the DTAA-rate rows.
@@ -120,7 +123,7 @@ Money is `decimal.js` throughout and rounded to whole rupees only for display an
 ## Roadmap
 
 - Validated against a real export (Oct 2026): Prior Period Positions give one row per trading day, priced at that day's close; IBKR splits one order into several same-timestamp lots (merged with weighted cost); statements start at first funding; years in progress are reported as provisional.
-- Stock splits, mergers and transfers-in: adjust lots automatically instead of flagging.
+- Mergers, spin-offs and transfers-in: adjust lots automatically instead of flagging (splits are already applied).
 - Activity Statement CSV as a fallback input.
 - RSU / transferred lots without cost: manual cost-at-vest entry.
 - Earlier calendar years for Schedule FA (fixing past returns).

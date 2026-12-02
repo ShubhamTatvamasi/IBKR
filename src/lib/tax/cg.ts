@@ -4,7 +4,10 @@ import type { Account, ClosedLot, FlexData } from '../flex/model';
 import type { Collector, Conversion, Fx, Settings } from './common';
 import { addMonths, inRange, quarterIndex, type TaxYear } from './years';
 
-/** Holding-period switch for unlisted/foreign shares (Finance (No. 2) Act 2024). */
+/**
+ * Holding-period switch for foreign shares (Finance (No. 2) Act 2024). Before 23 Jul 2024 a foreign
+ * share was "any other capital asset" (36 months); from that date every non-listed asset is 24 months.
+ */
 const CUTOFF = '2024-07-23';
 
 export interface CgRow {

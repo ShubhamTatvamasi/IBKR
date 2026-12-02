@@ -85,9 +85,13 @@ export function foreignIncome(data: FlexData, cg: CgResult, inc: IncomeResult, s
     const heads: FsiHead[] = [];
     const cgE = cgByCountry.get(country.iso);
     if (cgE) {
-      const income = Decimal.max(cgE.st.add(cgE.lt), 0);
+      // Current-year set-off first: a short-term loss reduces a long-term gain, but a long-term
+      // loss cannot reduce a short-term gain. FSI reports the net income, not the gross gains.
+      const stTaxable = Decimal.max(cgE.st, 0);
+      const ltTaxable = Decimal.max(cgE.lt, 0).sub(Decimal.min(Decimal.max(cgE.st.neg(), 0), Decimal.max(cgE.lt, 0)));
+      const income = stTaxable.add(ltTaxable);
       if (income.gt(0)) {
-        const indianTax = Decimal.max(cgE.st, 0).mul(marginal).add(Decimal.max(cgE.lt, 0).mul(LTCG_EFFECTIVE));
+        const indianTax = stTaxable.mul(marginal).add(ltTaxable.mul(LTCG_EFFECTIVE));
         heads.push({ head: 'Capital Gains', incomeInr: income, taxPaidInr: zero(), indianTaxInr: indianTax, reliefInr: zero(), article: '' });
       }
     }

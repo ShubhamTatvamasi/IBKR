@@ -62,6 +62,14 @@
         { v: 'monthly', l: 'Month-end before each credit', d: 'Treated like dividends. Many filers use this.' },
       ],
     },
+    {
+      key: 'faA2Basis' as const,
+      title: 'Schedule FA A2: what the account balance includes',
+      options: [
+        { v: 'cash', l: 'Cash only', d: 'The account’s uninvested cash, rebuilt day by day. The shares are reported separately in Table A3, so the same value is not counted twice.' },
+        { v: 'total', l: 'Cash and holdings (total account value)', d: 'The whole account: cash plus the market value of every holding, day by day. Many CAs report this as the custodial account’s peak and closing balance; it aligns with the AIS account balance when that includes holdings.' },
+      ],
+    },
   ];
 </script>
 
@@ -76,6 +84,16 @@
   <div class="sum neutral"><Icon name="warn" /><b class="num">{warns.length}</b><span>to check</span></div>
   <div class="sum neutral"><Icon name="info" /><b class="num">{infos.length}</b><span>notes</span></div>
 </div>
+
+{#if r.settings.residency !== 'ROR'}
+  <div class="callout info">
+    <Icon name="info" />
+    <div>
+      <b>Foreign income and Schedule FA do not apply to you.</b>
+      <p>As {r.settings.residency === 'RNOR' ? 'RNOR' : 'a non-resident'}, income from these foreign shares is not taxable in India and Schedule FA is not required. The figures below are for reference; you do not need a foreign TIN or company addresses for this return.</p>
+    </div>
+  </div>
+{/if}
 
 {#if !blocking && !needsInput}
   <div class="callout success"><Icon name="check-circle" /><div><b>Ready to file.</b><p>Nothing blocking. Skim the checks below, then go to “File your return”.</p></div></div>
@@ -175,6 +193,7 @@
   </section>
 {/if}
 
+{#if r.settings.residency === 'ROR'}
 <section class="group" id="companies">
   <h2 class="g-title" class:warn={app.missingAddresses.length}><Icon name="building" />Companies and funds</h2>
   <p class="muted g-sub">
@@ -198,6 +217,7 @@
     {/each}
   </div>
 </section>
+{/if}
 
 <section class="group">
   <h2 class="g-title"><Icon name="exchange" />Method choices</h2>

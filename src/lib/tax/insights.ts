@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import type { IsoDate } from '../dates';
-import { daysBetween } from '../dates';
+import { daysBetween, todayIso } from '../dates';
 import type { Account, FlexData } from '../flex/model';
 import type { Collector, Fx } from './common';
 import { issuerCountry, TREATY_CAP, type Country } from './countries';
@@ -46,13 +46,16 @@ export interface Insights {
   remittances: { depositsForeign: Decimal; withdrawalsForeign: Decimal; currency: string; count: number };
 }
 
-export function insights(data: FlexData, account: Account, ty: TaxYear, fa: FaResult, fx: Fx, log: Collector): Insights {
+export function insights(data: FlexData, account: Account, ty: TaxYear, fa: FaResult, fx: Fx, log: Collector, today = todayIso()): Insights {
   // Latest holdings: anchor the ledger at the newest snapshot available.
   const latest = data.openLots
     .filter((l) => l.accountId === account.accountId)
     .map((l) => l.reportDate)
     .sort()
     .at(-1);
+  // The valuation is as of the statement; the holding-period clock runs to today (or the
+  // statement date if it is somehow in the future).
+  const reference = latest && latest > today ? latest : today;
   const holdings: Holding[] = [];
   let usSitusUsd = new Decimal(0);
   if (latest) {
@@ -81,7 +84,7 @@ export function insights(data: FlexData, account: Account, ty: TaxYear, fa: FaRe
         valueInr: value?.inr,
         gainInr: cost && value ? value.inr.sub(cost.inr) : undefined,
         longTermFrom,
-        daysToLongTerm: Math.max(0, daysBetween(latest, longTermFrom)),
+        daysToLongTerm: Math.max(0, daysBetween(reference, longTermFrom)),
       });
       if (country.iso === 'US' && lot.currency === 'USD') usSitusUsd = usSitusUsd.add(valueForeign);
     }
